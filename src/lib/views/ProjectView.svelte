@@ -37,8 +37,10 @@
   /** The board on screen, which a refresh may have replaced since a move began. */
   const shown = (): Board | null => (board?.current.state.kind === 'ready' ? board.current.state.value : null);
 
-  /** Moves the card at once and asks GitHub to set its Status. If GitHub refuses, the card goes
-   *  back to where it was, on whichever board is on screen by then. */
+  /** Moves the card at once and asks GitHub to set its Status. If GitHub refuses, or cannot be
+   *  reached, the card goes back to where it was, on whichever board is on screen by then. After a
+   *  `network` error GitHub may still have applied the move, so the banner reports the result as
+   *  unknown rather than saying the card went back. */
   async function move(value: Board, itemId: string, to: Column, refocus: boolean) {
     const fieldId = value.status_field_id;
     const optionId = to.option_id;
@@ -162,7 +164,11 @@
           <div class="failure" role="alert">
             <div class="lines">
               {#each failures as refusal (refusal.itemId)}
-                <p>"{refusal.title}" went back to its lane. {failureMessage(refusal.error)}</p>
+                {#if refusal.error.kind === 'network'}
+                  <p>"{refusal.title}" may or may not have moved. GitHub could not be reached, so the result of the move is unknown. Press Refresh (F5) to see its lane.</p>
+                {:else}
+                  <p>"{refusal.title}" went back to its lane. {failureMessage(refusal.error)}</p>
+                {/if}
               {/each}
             </div>
             {#if failures.some((each) => each.error.kind === 'missing_scope')}
