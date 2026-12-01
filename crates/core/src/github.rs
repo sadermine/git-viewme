@@ -237,50 +237,58 @@ impl GitHub {
         variables: Value,
         page_info: &str,
     ) -> Result<Vec<String>, CoreError> {
-        let (bodies, _) = graphql_page_loop(variables, page_info, |variables| {
-            self.graphql_answer(query, variables)
-        })
+        let (bodies, ()) = graphql_page_loop(
+            variables,
+            page_info,
+            |variables| self.graphql_answer(query, variables),
+            |_| Ok(()),
+        )
         .await?;
         Ok(bodies)
     }
 
     /// Like `graphql_pages`, with the `since` a later change request starts from, taken from the
-    /// first page's `Date`.
+    /// first page's `Date`. A first page with no readable `Date` fails it before the second page
+    /// is asked for.
     pub(crate) async fn graphql_pages_since(
         &self,
         query: &str,
         variables: Value,
         page_info: &str,
     ) -> Result<Pages, CoreError> {
-        let (bodies, headers) = graphql_page_loop(variables, page_info, |variables| {
-            self.graphql_answer(query, variables)
-        })
+        let (bodies, since) = graphql_page_loop(
+            variables,
+            page_info,
+            |variables| self.graphql_answer(query, variables),
+            since_from_headers,
+        )
         .await?;
         Ok(Pages {
             bodies,
             etag: None,
-            since: since_from_headers(&headers)?,
+            since,
         })
     }
 }
 
 /// Fetches pages through `fetch` until the connection's `pageInfo`, at `page_info` inside each
-/// body, says there are no more, passing each page's `endCursor` on as `after`. Returns every
-/// body and the first page's headers.
-async fn graphql_page_loop<F, Fut>(
+/// body, says there are no more, passing each page's `endCursor` on as `after`. `first_page`
+/// reads the first page's headers before the second page is asked for, so its error costs one
+/// request. Returns every body and what `first_page` returned.
+async fn graphql_page_loop<T, F, Fut>(
     mut variables: Value,
     page_info: &str,
     mut fetch: F,
-) -> Result<(Vec<String>, HeaderMap), CoreError>
+    first_page: impl FnOnce(&HeaderMap) -> Result<T, CoreError>,
+) -> Result<(Vec<String>, T), CoreError>
 where
     F: FnMut(Value) -> Fut,
     Fut: Future<Output = Result<(String, HeaderMap), CoreError>>,
 {
+    let (mut body, headers) = fetch(variables.clone()).await?;
+    let first = first_page(&headers)?;
     let mut bodies = Vec::new();
-    let mut first = None;
     loop {
-        let (body, headers) = fetch(variables.clone()).await?;
-        first.get_or_insert(headers);
         let info: Value = serde_json::from_str(&body).map_err(|error| {
             CoreError::other(format!("GitHub sent an unreadable response: {error}"))
         })?;
@@ -288,8 +296,9 @@ where
         bodies.push(body);
         match (info["hasNextPage"].as_bool(), info["endCursor"].as_str()) {
             (Some(true), Some(cursor)) => variables["after"] = json!(cursor),
-            _ => return Ok((bodies, first.unwrap_or_default())),
+            _ => return Ok((bodies, first)),
         }
+        body = fetch(variables.clone()).await?.0;
     }
 }
 
@@ -391,18 +400,42 @@ mod tests {
             ("Date: yesterday", yesterday),
             ("Date of byte 0xFF", unreadable),
         ] {
-            let pages = graphql_page_loop(json!({}), "/data/items/pageInfo", |variables: Value| {
-                let answer = match variables["after"].as_str() {
-                    None => Ok((first.clone(), first_headers.clone())),
-                    Some("c1") => Ok((second.clone(), HeaderMap::new())),
-                    Some(other) => Err(CoreError::other(format!("asked for after {other}"))),
-                };
-                async move { answer }
-            })
+            let pages = graphql_page_loop(
+                json!({}),
+                "/data/items/pageInfo",
+                |variables: Value| {
+                    let answer = match variables["after"].as_str() {
+                        None => Ok((first.clone(), first_headers.clone())),
+                        Some("c1") => Ok((second.clone(), HeaderMap::new())),
+                        Some(other) => Err(CoreError::other(format!("asked for after {other}"))),
+                    };
+                    async move { answer }
+                },
+                |_| Ok(()),
+            )
             .await;
             let (bodies, _) = pages.unwrap_or_else(|error| panic!("{case}: {error:?}"));
             assert_eq!(bodies, [first.clone(), second.clone()], "{case}");
         }
+    }
+
+    #[tokio::test]
+    async fn graphql_page_loop_reading_since_stops_after_the_first_page_without_a_date() {
+        let mut requests = 0;
+        let pages = graphql_page_loop(
+            json!({}),
+            "/data/items/pageInfo",
+            |variables: Value| {
+                requests += 1;
+                let more = variables["after"].is_null();
+                let answer = Ok((page(more, "c1"), HeaderMap::new()));
+                async move { answer }
+            },
+            since_from_headers,
+        )
+        .await;
+        assert_eq!(pages, Err(CoreError::other("GitHub sent no Date header")));
+        assert_eq!(requests, 1);
     }
 
     #[test]
