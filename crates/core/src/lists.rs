@@ -148,3 +148,20 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
         self.etag = etag;
     }
 }
+
+/// Fetches `state` in full with `fetch`, which gives its items and the GitHub time it started
+/// at, and stores it, unless `state` is cached already. Returns whether a full fetch of `state`
+/// was stored during the call, so `false` means the list was cached before it.
+pub(crate) async fn fetch_once<S: Copy + Eq + Hash, T: Listed, E>(
+    cache: &tokio::sync::Mutex<ListCache<S, T>>,
+    state: S,
+    fetch: impl Future<Output = Result<(Vec<T>, String), E>>,
+) -> Result<bool, E> {
+    let mut held = cache.lock().await;
+    if held.lists.contains_key(&state) {
+        return Ok(false);
+    }
+    let (items, since) = fetch.await?;
+    held.replace(state, items, since);
+    Ok(true)
+}

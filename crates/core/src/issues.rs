@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::lists::IssueCache;
+use crate::lists::{IssueCache, fetch_once};
 use crate::{CoreError, GitHub, Issue, IssueState, RepoRef};
 
 /// The numbers of every issue in one state, oldest first. Creation order never changes while the
@@ -33,25 +33,7 @@ impl GitHub {
         recheck: bool,
     ) -> Result<Vec<Issue>, CoreError> {
         let cache = self.issue_cache(repo);
-        let mut cache = cache.lock().await;
-        if cache.list(state).is_some() {
-            if recheck {
-                let states = match state {
-                    IssueState::Open => json!(["OPEN"]),
-                    IssueState::Closed => json!(["CLOSED"]),
-                };
-                let pages = self
-                    .graphql_pages(
-                        NUMBERS,
-                        json!({ "owner": repo.owner, "name": repo.name, "states": states }),
-                        "/data/repository/issues/pageInfo",
-                    )
-                    .await?;
-                let numbers =
-                    issue_numbers_from_graphql_pages(pages.bodies.iter().map(String::as_str))?;
-                cache.retain(state, &numbers);
-            }
-        } else {
+        let fetched = fetch_once(&cache, state, async {
             let pages = self
                 .get_pages(
                     &["repos", &repo.owner, &repo.name, "issues"],
@@ -64,7 +46,25 @@ impl GitHub {
                 )
                 .await?;
             let issues = issues_from_pages(pages.bodies.iter().map(String::as_str))?;
-            cache.replace(state, issues, pages.since);
+            Ok::<_, CoreError>((issues, pages.since))
+        })
+        .await?;
+        let mut cache = cache.lock().await;
+        if recheck && !fetched {
+            let states = match state {
+                IssueState::Open => json!(["OPEN"]),
+                IssueState::Closed => json!(["CLOSED"]),
+            };
+            let pages = self
+                .graphql_pages(
+                    NUMBERS,
+                    json!({ "owner": repo.owner, "name": repo.name, "states": states }),
+                    "/data/repository/issues/pageInfo",
+                )
+                .await?;
+            let numbers =
+                issue_numbers_from_graphql_pages(pages.bodies.iter().map(String::as_str))?;
+            cache.retain(state, &numbers);
         }
         // Right after a full fetch this merges what moved while it paged, and leaves the ETag
         // that makes the first switch free.

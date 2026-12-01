@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::lists::PullRequestCache;
+use crate::lists::{PullRequestCache, fetch_once};
 use crate::{CoreError, GitHub, PullRequest, PullRequestState, PullRequestStatus, RepoRef};
 
 /// One page of a state's pull requests, newest update first. GitHub's cursor holds the last
@@ -42,8 +42,7 @@ impl GitHub {
         state: PullRequestState,
     ) -> Result<Vec<PullRequest>, CoreError> {
         let cache = self.pull_request_cache(repo);
-        let mut cache = cache.lock().await;
-        if cache.list(state).is_none() {
+        fetch_once(&cache, state, async {
             let states = match state {
                 PullRequestState::Open => json!(["OPEN"]),
                 PullRequestState::Closed => json!(["CLOSED", "MERGED"]),
@@ -56,8 +55,10 @@ impl GitHub {
                 )
                 .await?;
             let pulls = pull_requests_from_graphql_pages(pages.bodies.iter().map(String::as_str))?;
-            cache.replace(state, pulls, pages.since);
-        }
+            Ok::<_, CoreError>((pulls, pages.since))
+        })
+        .await?;
+        let mut cache = cache.lock().await;
         // Right after a full fetch this merges what was updated while it paged, and leaves the
         // ETag that makes the first switch free.
         self.refresh_pull_requests(repo, &mut cache).await?;
