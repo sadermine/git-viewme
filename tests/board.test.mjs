@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { moveTargets, placeCard, withPendingMoves } from '../src/lib/board.ts';
+import { moveTargets, placeCard, related, sections, unblocks, withPendingMoves } from '../src/lib/board.ts';
 
-const card = (id) => ({ item_id: id, title: id, number: null, url: `https://github.com/o/r/issues/${id}`, labels: [] });
+const card = (id) => ({
+  item_id: id,
+  title: id,
+  number: null,
+  url: `https://github.com/o/r/issues/${id}`,
+  labels: [],
+  parent: null,
+  blocked_by: [],
+});
 
 /** A board as GitHub returns it: lane name to the card IDs in it. */
 function board(lanes) {
@@ -70,4 +78,119 @@ test('a card with no status can move to every option lane, in board order, and n
 test('a card in one of two option lanes can move to the other one only', () => {
   const shown = boardOf(['No status', null, ['b']], ['Todo', 'todo', ['a']], ['Done', 'done', []]);
   assert.deepEqual(names(moveTargets(shown, shown.columns[1])), ['Done']);
+});
+
+/** A link to issue `number`, whose card is `itemId`, or null when it is not on the board. */
+const link = (number, state, itemId) => ({ number, title: `Issue ${number}`, state, repository: 'o/r', item_id: itemId });
+
+/** Adds `links` as the blockers of the card with `id`. */
+function blockedBy(value, id, ...links) {
+  value.columns.flatMap((column) => column.cards).find((each) => each.item_id === id).blocked_by = links;
+  return value;
+}
+
+/** Each section of the lane named `name` as its name and card IDs. */
+const split = (value, name) =>
+  sections(
+    value,
+    value.columns.find((column) => column.name === name),
+  ).map((section) => [section.name, section.cards.map((each) => each.item_id)]);
+
+test('a Ready card with no blocker can start', () => {
+  const shown = board({ Ready: ['x'] });
+  assert.deepEqual(split(shown, 'Ready'), [
+    ['Can start', ['x']],
+    ['Waiting', []],
+  ]);
+});
+
+test('a Ready card blocked by an open issue in Ready is waiting', () => {
+  const shown = blockedBy(board({ Ready: ['x', 'y'] }), 'x', link(2, 'open', 'y'));
+  assert.deepEqual(split(shown, 'Ready'), [
+    ['Can start', ['y']],
+    ['Waiting', ['x']],
+  ]);
+});
+
+test('a blocker closed but not in Done is cleared, so the card can start', () => {
+  const shown = blockedBy(board({ Ready: ['x'], 'In progress': ['y'], Done: [] }), 'x', link(2, 'closed', 'y'));
+  assert.deepEqual(split(shown, 'Ready')[0], ['Can start', ['x']]);
+});
+
+test('a blocker in Done but still open is cleared, so the card can start', () => {
+  const shown = blockedBy(board({ Ready: ['x'], Done: ['y'] }), 'x', link(2, 'open', 'y'));
+  assert.deepEqual(split(shown, 'Ready')[0], ['Can start', ['x']]);
+});
+
+test('a blocker not on the board counts by its state alone', () => {
+  const shown = blockedBy(board({ Ready: ['x', 'z'] }), 'x', link(2, 'open', null));
+  blockedBy(shown, 'z', link(3, 'closed', null));
+  assert.deepEqual(split(shown, 'Ready'), [
+    ['Can start', ['z']],
+    ['Waiting', ['x']],
+  ]);
+});
+
+test('an open parent with no blocker does not make a card wait', () => {
+  const shown = board({ Ready: ['x'], Backlog: ['p'] });
+  shown.columns[0].cards[0].parent = link(9, 'open', 'p');
+  assert.deepEqual(split(shown, 'Ready')[0], ['Can start', ['x']]);
+  assert.deepEqual(unblocks(shown, shown.columns[1].cards[0]), []);
+});
+
+test('Backlog splits into Unblocked and Blocked, both shown when one is empty', () => {
+  const shown = blockedBy(board({ Backlog: ['a', 'b'], Ready: ['y'] }), 'a', link(2, 'open', 'y'));
+  assert.deepEqual(split(shown, 'Backlog'), [
+    ['Unblocked', ['b']],
+    ['Blocked', ['a']],
+  ]);
+  assert.deepEqual(split(board({ Backlog: ['a'] }), 'Backlog'), [
+    ['Unblocked', ['a']],
+    ['Blocked', []],
+  ]);
+});
+
+test('a lane is matched by its trimmed name in any case, and any other lane is not split', () => {
+  const shown = blockedBy(board({ ' ready ': ['x'], Todo: ['y'], ' DONE ': [] }), 'x', link(2, 'open', 'y'));
+  assert.deepEqual(split(shown, ' ready '), [
+    ['Can start', []],
+    ['Waiting', ['x']],
+  ]);
+  assert.deepEqual(split(shown, 'Todo'), [[null, ['y']]]);
+  placeCard(shown, 'y', ' DONE ');
+  assert.deepEqual(split(shown, ' ready ')[0], ['Can start', ['x']]);
+});
+
+test('the app lane of items with no status is never split, even when named Ready', () => {
+  const shown = boardOf(['Ready', null, ['x']]);
+  assert.deepEqual(split(shown, 'Ready'), [[null, ['x']]]);
+});
+
+test('a blocker lists the cards it unblocks, and each is related to the other', () => {
+  const shown = blockedBy(board({ Backlog: ['x', 'w'], 'In progress': ['y'] }), 'x', link(2, 'open', 'y'));
+  blockedBy(shown, 'w', link(2, 'open', 'y'));
+  const y = shown.columns[1].cards[0];
+  assert.deepEqual(
+    unblocks(shown, y).map((each) => each.item_id),
+    ['x', 'w'],
+  );
+  assert.deepEqual([...related(shown, 'x')], ['y']);
+  assert.deepEqual([...related(shown, 'y')], ['x', 'w']);
+  assert.deepEqual([...related(shown, null)], []);
+});
+
+test('a cleared blocker unblocks nothing and relates to nothing', () => {
+  const shown = blockedBy(board({ Ready: ['x'], Done: ['y'] }), 'x', link(2, 'open', 'y'));
+  assert.deepEqual(unblocks(shown, shown.columns[1].cards[0]), []);
+  assert.deepEqual([...related(shown, 'x')], []);
+});
+
+test('moving the blocker to Done on the board on screen lets the waiting card start', () => {
+  const shown = blockedBy(board({ Ready: ['x'], 'In progress': ['y'], Done: [] }), 'x', link(2, 'open', 'y'));
+  assert.deepEqual(split(shown, 'Ready')[1], ['Waiting', ['x']]);
+  placeCard(shown, 'y', 'Done');
+  assert.deepEqual(split(shown, 'Ready'), [
+    ['Can start', ['x']],
+    ['Waiting', []],
+  ]);
 });
