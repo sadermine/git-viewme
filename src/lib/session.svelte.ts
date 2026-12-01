@@ -49,8 +49,8 @@ export class Load<T> implements Refreshable {
   #fetch: (refresh: boolean) => Promise<T>;
   #flight = new SingleFlight();
 
-  /** `what` names the data in messages, as in "Loading the {what}". */
-  /** `fetch` gets `true` for a refresh and `false` for the first load. */
+  /** `what` names the data in messages, as in "Loading the {what}". `fetch` gets `true` for a
+   *  refresh and `false` for the first load. */
   constructor(what: string, fetch: (refresh: boolean) => Promise<T>) {
     this.what = what;
     this.#fetch = fetch;
