@@ -41,7 +41,7 @@ impl GitHub {
             };
             drop_unlisted(&cache, state, async {
                 let pages = self
-                    .graphql_pages(
+                    .graphql_pages_since(
                         NUMBERS,
                         json!({ "owner": repo.owner, "name": repo.name, "states": states }),
                         "/data/repository/issues/pageInfo",

@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use reqwest::header::HeaderMap;
 use reqwest::{RequestBuilder, Response, StatusCode, Url};
 use serde_json::{Value, json};
 
@@ -167,13 +168,11 @@ impl GitHub {
         if response.status() == StatusCode::NOT_MODIFIED {
             return Ok(None);
         }
-        let etag = header(&response, "etag")?;
-        let date = header(&response, "date")?
-            .ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
-        let since = since_from_date(&date)?;
+        let etag = header(response.headers(), "etag")?;
+        let since = since_from_headers(response.headers())?;
         let mut bodies = Vec::new();
         loop {
-            let next = match header(&response, "link")? {
+            let next = match header(response.headers(), "link")? {
                 Some(value) => next_link(&value)?,
                 None => None,
             };
@@ -209,65 +208,102 @@ impl GitHub {
         Ok(self.graphql_answer(query, variables).await?.0)
     }
 
-    /// Like `graphql`, with the response's `Date` header.
+    /// Like `graphql`, with the response's headers.
     async fn graphql_answer(
         &self,
         query: &str,
         variables: Value,
-    ) -> Result<(String, Option<String>), CoreError> {
+    ) -> Result<(String, HeaderMap), CoreError> {
         let request = self
             .http
             .post(format!("{API}/graphql"))
             .json(&json!({ "query": query, "variables": variables }));
         let response = self.send(request).await?;
-        let reset_at = response
-            .headers()
+        let headers = response.headers().clone();
+        let reset_at = headers
             .get("x-ratelimit-reset")
             .and_then(|value| value.to_str().ok()?.parse().ok());
-        let date = header(&response, "date")?;
         let body = response.text().await?;
         error_for_graphql(&body, reset_at, now())?;
-        Ok((body, date))
+        Ok((body, headers))
     }
 
-    /// Fetches every page of a paged GraphQL connection. `page_info` points at the connection's
-    /// `pageInfo` inside `data`.
+    /// Fetches every page of a paged GraphQL connection and returns their bodies. `page_info`
+    /// points at the connection's `pageInfo` inside `data`. It reads no `Date`, so a missing or
+    /// unreadable one does not fail it.
     pub(crate) async fn graphql_pages(
         &self,
         query: &str,
-        mut variables: Value,
+        variables: Value,
+        page_info: &str,
+    ) -> Result<Vec<String>, CoreError> {
+        let (bodies, ()) = graphql_page_loop(
+            variables,
+            page_info,
+            |variables| self.graphql_answer(query, variables),
+            |_| Ok(()),
+        )
+        .await?;
+        Ok(bodies)
+    }
+
+    /// Like `graphql_pages`, with the `since` a later change request starts from, taken from the
+    /// first page's `Date`. A first page with no readable `Date` fails it before the second page
+    /// is asked for.
+    pub(crate) async fn graphql_pages_since(
+        &self,
+        query: &str,
+        variables: Value,
         page_info: &str,
     ) -> Result<Pages, CoreError> {
-        let mut bodies = Vec::new();
-        let mut since = String::new();
-        loop {
-            let (body, date) = self.graphql_answer(query, variables.clone()).await?;
-            if bodies.is_empty() {
-                let date = date.ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
-                since = since_from_date(&date)?;
-            }
-            let info: Value = serde_json::from_str(&body).map_err(|error| {
-                CoreError::other(format!("GitHub sent an unreadable response: {error}"))
-            })?;
-            let info = info.pointer(page_info).cloned().unwrap_or(Value::Null);
-            bodies.push(body);
-            match (info["hasNextPage"].as_bool(), info["endCursor"].as_str()) {
-                (Some(true), Some(cursor)) => variables["after"] = json!(cursor),
-                _ => {
-                    return Ok(Pages {
-                        bodies,
-                        etag: None,
-                        since,
-                    });
-                }
-            }
-        }
+        let (bodies, since) = graphql_page_loop(
+            variables,
+            page_info,
+            |variables| self.graphql_answer(query, variables),
+            since_from_headers,
+        )
+        .await?;
+        Ok(Pages {
+            bodies,
+            etag: None,
+            since,
+        })
     }
 }
 
-fn header(response: &Response, name: &str) -> Result<Option<String>, CoreError> {
-    response
-        .headers()
+/// Fetches pages through `fetch` until the connection's `pageInfo`, at `page_info` inside each
+/// body, says there are no more, passing each page's `endCursor` on as `after`. `first_page`
+/// reads the first page's headers before the second page is asked for, so its error costs one
+/// request. Returns every body and what `first_page` returned.
+async fn graphql_page_loop<T, F, Fut>(
+    mut variables: Value,
+    page_info: &str,
+    mut fetch: F,
+    first_page: impl FnOnce(&HeaderMap) -> Result<T, CoreError>,
+) -> Result<(Vec<String>, T), CoreError>
+where
+    F: FnMut(Value) -> Fut,
+    Fut: Future<Output = Result<(String, HeaderMap), CoreError>>,
+{
+    let (mut body, headers) = fetch(variables.clone()).await?;
+    let first = first_page(&headers)?;
+    let mut bodies = Vec::new();
+    loop {
+        let info: Value = serde_json::from_str(&body).map_err(|error| {
+            CoreError::other(format!("GitHub sent an unreadable response: {error}"))
+        })?;
+        let info = info.pointer(page_info).cloned().unwrap_or(Value::Null);
+        bodies.push(body);
+        match (info["hasNextPage"].as_bool(), info["endCursor"].as_str()) {
+            (Some(true), Some(cursor)) => variables["after"] = json!(cursor),
+            _ => return Ok((bodies, first)),
+        }
+        body = fetch(variables.clone()).await?.0;
+    }
+}
+
+fn header(headers: &HeaderMap, name: &str) -> Result<Option<String>, CoreError> {
+    headers
         .get(name)
         .map(|value| {
             value
@@ -282,6 +318,14 @@ fn header(response: &Response, name: &str) -> Result<Option<String>, CoreError> 
 /// a conditional request: the list has not changed since the ETag it sent.
 fn is_answer(status: StatusCode) -> bool {
     status.is_success() || status == StatusCode::NOT_MODIFIED
+}
+
+/// The `since` a fetch stores, from its response's `Date`. The one reader of `Date`, so only a
+/// fetch that stores `since` fails without it.
+fn since_from_headers(headers: &HeaderMap) -> Result<String, CoreError> {
+    let date =
+        header(headers, "date")?.ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
+    since_from_date(&date)
 }
 
 /// One minute before an HTTP `Date`, as the ISO 8601 that `since` takes.
@@ -327,9 +371,72 @@ fn next_link(header: &str) -> Result<Option<Url>, CoreError> {
 #[cfg(test)]
 mod tests {
     use reqwest::StatusCode;
+    use reqwest::header::{DATE, HeaderMap, HeaderValue};
+    use serde_json::{Value, json};
 
-    use super::{GitHub, is_answer, next_link, since_from_date};
-    use crate::{IssueState, RepoRef};
+    use super::{
+        GitHub, graphql_page_loop, is_answer, next_link, since_from_date, since_from_headers,
+    };
+    use crate::{CoreError, IssueState, RepoRef};
+
+    fn page(has_next_page: bool, end_cursor: &str) -> String {
+        json!({ "data": { "items": { "pageInfo": {
+            "hasNextPage": has_next_page,
+            "endCursor": end_cursor,
+        } } } })
+        .to_string()
+    }
+
+    #[tokio::test]
+    async fn graphql_page_loop_reads_every_page_without_a_readable_date_header() {
+        let mut yesterday = HeaderMap::new();
+        yesterday.insert(DATE, HeaderValue::from_static("yesterday"));
+        let mut unreadable = HeaderMap::new();
+        unreadable.insert(DATE, HeaderValue::from_bytes(&[0xFF]).unwrap());
+        let first = page(true, "c1");
+        let second = page(false, "c2");
+        for (case, first_headers) in [
+            ("no Date", HeaderMap::new()),
+            ("Date: yesterday", yesterday),
+            ("Date of byte 0xFF", unreadable),
+        ] {
+            let pages = graphql_page_loop(
+                json!({}),
+                "/data/items/pageInfo",
+                |variables: Value| {
+                    let answer = match variables["after"].as_str() {
+                        None => Ok((first.clone(), first_headers.clone())),
+                        Some("c1") => Ok((second.clone(), HeaderMap::new())),
+                        Some(other) => Err(CoreError::other(format!("asked for after {other}"))),
+                    };
+                    async move { answer }
+                },
+                |_| Ok(()),
+            )
+            .await;
+            let (bodies, _) = pages.unwrap_or_else(|error| panic!("{case}: {error:?}"));
+            assert_eq!(bodies, [first.clone(), second.clone()], "{case}");
+        }
+    }
+
+    #[tokio::test]
+    async fn graphql_page_loop_reading_since_stops_after_the_first_page_without_a_date() {
+        let mut requests = 0;
+        let pages = graphql_page_loop(
+            json!({}),
+            "/data/items/pageInfo",
+            |variables: Value| {
+                requests += 1;
+                let more = variables["after"].is_null();
+                let answer = Ok((page(more, "c1"), HeaderMap::new()));
+                async move { answer }
+            },
+            since_from_headers,
+        )
+        .await;
+        assert_eq!(pages, Err(CoreError::other("GitHub sent no Date header")));
+        assert_eq!(requests, 1);
+    }
 
     #[test]
     fn cached_lists_are_dropped_when_the_account_changes() {
@@ -388,6 +495,27 @@ mod tests {
     #[test]
     fn since_from_date_refuses_an_unreadable_date() {
         assert!(since_from_date("yesterday").is_err());
+    }
+
+    #[test]
+    fn since_from_headers_without_a_date_is_an_error() {
+        assert_eq!(
+            since_from_headers(&HeaderMap::new()),
+            Err(CoreError::other("GitHub sent no Date header"))
+        );
+    }
+
+    #[test]
+    fn since_from_headers_is_one_minute_before_github_date() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            DATE,
+            HeaderValue::from_static("Sun, 08 Nov 2026 13:20:05 GMT"),
+        );
+        assert_eq!(
+            since_from_headers(&headers).unwrap(),
+            "2026-11-08T13:19:05Z"
+        );
     }
 
     #[test]
