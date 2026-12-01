@@ -166,8 +166,7 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
 }
 
 /// Fetches `state` in full with `fetch`, which gives its items and the GitHub time it started
-/// at, and stores it, unless `state` is cached already. Returns whether a full fetch of `state`
-/// was stored during the call, so `false` means the list was cached before it.
+/// at, and stores it, unless `state` is cached already.
 ///
 /// The fetch runs with only `state`'s gate held, never the cache lock, so a call for a state
 /// already cached answers at once. A second call for `state` waits on the gate and then reads
@@ -176,21 +175,21 @@ pub(crate) async fn fetch_once<S: Copy + Eq + Hash, T: Listed, E>(
     cache: &tokio::sync::Mutex<ListCache<S, T>>,
     state: S,
     fetch: impl Future<Output = Result<(Vec<T>, String), E>>,
-) -> Result<bool, E> {
+) -> Result<(), E> {
     let gate = {
         let mut held = cache.lock().await;
         if held.lists.contains_key(&state) {
-            return Ok(false);
+            return Ok(());
         }
         Arc::clone(held.fetching.entry(state).or_default())
     };
     let _fetching = gate.lock().await;
     if cache.lock().await.lists.contains_key(&state) {
-        return Ok(true);
+        return Ok(());
     }
     let (items, since) = fetch.await?;
     cache.lock().await.replace(state, items, since);
-    Ok(true)
+    Ok(())
 }
 
 /// Drops each item of `state`'s cached list that `read` does not list. `read` gives the numbers
@@ -309,11 +308,11 @@ mod tests {
         assert!(cache.try_lock().is_ok());
         let ran = AtomicBool::new(false);
         let mut open = pin!(fetch_once(&cache, IssueState::Open, recorded(&ran)));
-        assert_eq!(poll_once(open.as_mut()).await, Some(Ok(false)));
+        assert_eq!(poll_once(open.as_mut()).await, Some(Ok(())));
         assert!(!ran.load(Ordering::SeqCst));
 
         release.send(()).unwrap();
-        assert_eq!(closed.await, Ok(true));
+        assert_eq!(closed.await, Ok(()));
     }
 
     #[tokio::test]
@@ -329,8 +328,8 @@ mod tests {
         release.send(()).unwrap();
         let (first, second) = tokio::join!(first, second);
 
-        assert_eq!(first, Ok(true));
-        assert_eq!(second, Ok(true));
+        assert_eq!(first, Ok(()));
+        assert_eq!(second, Ok(()));
         assert!(!ran.load(Ordering::SeqCst));
         assert!(cache.lock().await.list(IssueState::Closed).is_some());
     }
@@ -348,7 +347,7 @@ mod tests {
         let ran = AtomicBool::new(false);
         let fetched = fetch_once(&cache, IssueState::Closed, recorded(&ran)).await;
 
-        assert_eq!(fetched, Ok(true));
+        assert_eq!(fetched, Ok(()));
         assert!(ran.load(Ordering::SeqCst));
         assert!(cache.lock().await.list(IssueState::Closed).is_some());
     }
