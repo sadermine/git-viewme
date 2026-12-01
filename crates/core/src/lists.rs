@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
+use std::sync::Arc;
 
 use crate::{Issue, IssueState, PullRequest, PullRequestState};
 
@@ -35,6 +36,9 @@ pub struct ListCache<S, T> {
     lists: HashMap<S, List<T>>,
     since: Option<String>,
     etag: Option<String>,
+    /// One gate per state, held across that state's full fetch, so a second call for it waits
+    /// for that fetch instead of starting another.
+    fetching: HashMap<S, Arc<tokio::sync::Mutex<()>>>,
 }
 
 struct List<T> {
@@ -50,6 +54,7 @@ impl<S, T> Default for ListCache<S, T> {
             lists: HashMap::new(),
             since: None,
             etag: None,
+            fetching: HashMap::new(),
         }
     }
 }
@@ -152,17 +157,28 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
 /// Fetches `state` in full with `fetch`, which gives its items and the GitHub time it started
 /// at, and stores it, unless `state` is cached already. Returns whether a full fetch of `state`
 /// was stored during the call, so `false` means the list was cached before it.
+///
+/// The fetch runs with only `state`'s gate held, never the cache lock, so a call for a state
+/// already cached answers at once. A second call for `state` waits on the gate and then reads
+/// the list the first call stored, or fetches it itself when that fetch failed.
 pub(crate) async fn fetch_once<S: Copy + Eq + Hash, T: Listed, E>(
     cache: &tokio::sync::Mutex<ListCache<S, T>>,
     state: S,
     fetch: impl Future<Output = Result<(Vec<T>, String), E>>,
 ) -> Result<bool, E> {
-    let mut held = cache.lock().await;
-    if held.lists.contains_key(&state) {
-        return Ok(false);
+    let gate = {
+        let mut held = cache.lock().await;
+        if held.lists.contains_key(&state) {
+            return Ok(false);
+        }
+        Arc::clone(held.fetching.entry(state).or_default())
+    };
+    let _fetching = gate.lock().await;
+    if cache.lock().await.lists.contains_key(&state) {
+        return Ok(true);
     }
     let (items, since) = fetch.await?;
-    held.replace(state, items, since);
+    cache.lock().await.replace(state, items, since);
     Ok(true)
 }
 
