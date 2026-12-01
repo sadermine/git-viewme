@@ -52,6 +52,8 @@
   ] as const;
   // Lasts while the tab is open, since RepoTab keeps a shown view mounted; not saved across restarts.
   let mode = $state<'lanes' | 'readiness'>('lanes');
+  /** Whether the Readiness view shows the Done lane in full rather than as a strip. Lasts while the view is mounted. */
+  let doneOpen = $state(false);
   /** The card whose links the Readiness view outlines. */
   let selected = $state<string | null>(null);
 
@@ -109,12 +111,17 @@
   }
 
   /** Focuses the card's Move to button or, when the card has no lane left to go to and so no
-   *  button, its open button, unless the user has since focused something else. */
+   *  button, its open button, unless the user has since focused something else. A card moved into
+   *  the Readiness view's Done strip is not on screen, so the strip's button takes the focus. */
   async function focusCard(itemId: string) {
     await tick();
     if (document.activeElement !== null && document.activeElement !== document.body) return;
     const card = document.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`);
-    (card?.querySelector<HTMLElement>('[data-move]') ?? card?.querySelector<HTMLElement>('.open'))?.focus();
+    if (card === null) {
+      document.querySelector<HTMLElement>('[data-strip]')?.focus();
+      return;
+    }
+    (card.querySelector<HTMLElement>('[data-move]') ?? card.querySelector<HTMLElement>('.open'))?.focus();
   }
 
   function closeMenu(itemId: string) {
@@ -337,6 +344,20 @@
             {#each value.columns as column (column.option_id ?? '')}
               {@const targets = moveTargets(value, column)}
               {@const kind = laneKind(column)}
+              {#if readiness && kind === 'done' && !doneOpen}
+                <section
+                  class="column strip"
+                  class:target={dropTarget === column}
+                  aria-label={column.name}
+                  ondragover={(event) => dragOver(event, column)}
+                  ondragleave={(event) => dragLeave(event, column)}
+                  ondrop={(event) => drop(event, value, column)}
+                >
+                  <button data-strip aria-expanded="false" title="Show {column.name}" onclick={() => (doneOpen = true)}>
+                    {column.name} · {column.cards.length}
+                  </button>
+                </section>
+              {:else}
                 <section
                   class="column"
                   class:readiness
@@ -349,6 +370,9 @@
                   <header>
                     <span class="name">{column.name}</span>
                     <span class="count">{column.cards.length}</span>
+                    {#if readiness && kind === 'done'}
+                      <button class="collapse" aria-expanded="true" onclick={() => (doneOpen = false)}>Collapse</button>
+                    {/if}
                   </header>
                   <div class="cards">
                     {#if readiness}
@@ -369,6 +393,7 @@
                     {/if}
                   </div>
                 </section>
+              {/if}
             {/each}
           </div>
         {/if}
@@ -588,6 +613,33 @@
   .pill.warn {
     color: var(--warn);
     background: var(--bg-warn);
+  }
+  .strip {
+    width: 36px;
+  }
+  .strip button {
+    flex: 1;
+    padding: 10px 0;
+    color: var(--text-muted);
+    font-weight: 600;
+    writing-mode: vertical-rl;
+  }
+  .strip button:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .collapse {
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-muted);
+    background: var(--bg);
+    font-size: 12px;
+    font-weight: normal;
+  }
+  .collapse:hover {
+    color: var(--text);
+    background: var(--bg-hover);
   }
   .links {
     display: flex;
