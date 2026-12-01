@@ -165,3 +165,95 @@ pub(crate) async fn fetch_once<S: Copy + Eq + Hash, T: Listed, E>(
     held.replace(state, items, since);
     Ok(true)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::future::{Future, poll_fn};
+    use std::pin::pin;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::task::Poll;
+
+    use tokio::sync::{Mutex, oneshot};
+
+    use super::{IssueCache, fetch_once};
+    use crate::{Issue, IssueState};
+
+    const SINCE: &str = "2026-11-08T12:00:00Z";
+
+    type Fetched = Result<(Vec<Issue>, String), &'static str>;
+
+    /// Polls `future` once, so a test sees whether it is waiting without waiting on it.
+    async fn poll_once<F: Future + Unpin>(future: &mut F) -> Poll<F::Output> {
+        poll_fn(|context| Poll::Ready(std::pin::Pin::new(&mut *future).poll(context))).await
+    }
+
+    /// A fetch that answers once `released` is sent to.
+    async fn held(released: oneshot::Receiver<()>) -> Fetched {
+        released.await.map_err(|_| "never released")?;
+        Ok((vec![], SINCE.into()))
+    }
+
+    /// A fetch that records that it ran.
+    async fn recorded(ran: &AtomicBool) -> Fetched {
+        ran.store(true, Ordering::SeqCst);
+        Ok((vec![], SINCE.into()))
+    }
+
+    #[tokio::test]
+    async fn fetch_once_of_one_state_does_not_hold_up_a_cached_state() {
+        let cache = Mutex::new(IssueCache::default());
+        cache
+            .lock()
+            .await
+            .replace(IssueState::Open, vec![], SINCE.into());
+        let (release, released) = oneshot::channel();
+        let mut closed = pin!(fetch_once(&cache, IssueState::Closed, held(released)));
+        assert!(poll_once(&mut closed).await.is_pending());
+
+        assert!(cache.try_lock().is_ok());
+        let ran = AtomicBool::new(false);
+        let mut open = pin!(fetch_once(&cache, IssueState::Open, recorded(&ran)));
+        assert_eq!(poll_once(&mut open).await, Poll::Ready(Ok(false)));
+        assert!(!ran.load(Ordering::SeqCst));
+
+        release.send(()).unwrap();
+        assert_eq!(closed.await, Ok(true));
+    }
+
+    #[tokio::test]
+    async fn fetch_once_fetches_a_state_once_when_two_calls_ask_for_it_together() {
+        let cache = Mutex::new(IssueCache::default());
+        let (release, released) = oneshot::channel();
+        let mut first = pin!(fetch_once(&cache, IssueState::Closed, held(released)));
+        assert!(poll_once(&mut first).await.is_pending());
+        let ran = AtomicBool::new(false);
+        let mut second = pin!(fetch_once(&cache, IssueState::Closed, recorded(&ran)));
+        assert!(poll_once(&mut second).await.is_pending());
+
+        release.send(()).unwrap();
+        let (first, second) = tokio::join!(first, second);
+
+        assert_eq!(first, Ok(true));
+        assert_eq!(second, Ok(true));
+        assert!(!ran.load(Ordering::SeqCst));
+        assert!(cache.lock().await.list(IssueState::Closed).is_some());
+    }
+
+    #[tokio::test]
+    async fn fetch_once_fetches_again_after_a_failed_fetch() {
+        let cache = Mutex::new(IssueCache::default());
+        let failed = fetch_once(&cache, IssueState::Closed, async {
+            Err::<(Vec<Issue>, String), _>("GitHub did not answer")
+        })
+        .await;
+        assert_eq!(failed, Err("GitHub did not answer"));
+        assert!(cache.lock().await.list(IssueState::Closed).is_none());
+
+        let ran = AtomicBool::new(false);
+        let fetched = fetch_once(&cache, IssueState::Closed, recorded(&ran)).await;
+
+        assert_eq!(fetched, Ok(true));
+        assert!(ran.load(Ordering::SeqCst));
+        assert!(cache.lock().await.list(IssueState::Closed).is_some());
+    }
+}
