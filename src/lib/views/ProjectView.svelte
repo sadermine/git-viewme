@@ -165,7 +165,7 @@
             <div class="lines">
               {#each failures as refusal (refusal.itemId)}
                 {#if refusal.error.kind === 'network'}
-                  <p>"{refusal.title}" may or may not have moved. GitHub could not be reached, so the result of the move is unknown. Press Refresh to see its lane.</p>
+                  <p>"{refusal.title}" may or may not have moved. GitHub could not be reached, so the result of the move is unknown. Press Refresh (F5) to see its lane.</p>
                 {:else}
                   <p>"{refusal.title}" went back to its lane. {failureMessage(refusal.error)}</p>
                 {/if}
