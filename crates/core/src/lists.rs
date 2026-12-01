@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::future::Future;
 use std::hash::Hash;
 
 use crate::{Issue, IssueState, PullRequest, PullRequestState};
@@ -147,4 +148,21 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
     pub fn set_etag(&mut self, etag: Option<String>) {
         self.etag = etag;
     }
+}
+
+/// Drops each item of `state`'s cached list that `read` does not list. `read` gives the numbers
+/// GitHub lists in `state` now and the GitHub time the read started at. A state never cached is
+/// left alone, and `read` is never awaited for it, so a first load spends nothing on it.
+pub(crate) async fn drop_unlisted<S: Copy + Eq + Hash, T: Listed, E>(
+    cache: &tokio::sync::Mutex<ListCache<S, T>>,
+    state: S,
+    read: impl Future<Output = Result<(HashSet<u32>, String), E>>,
+) -> Result<(), E> {
+    let mut cache = cache.lock().await;
+    if cache.list(state).is_none() {
+        return Ok(());
+    }
+    let (numbers, _started) = read.await?;
+    cache.retain(state, &numbers);
+    Ok(())
 }
