@@ -49,7 +49,7 @@ impl GitHub {
                 PullRequestState::Closed => json!(["CLOSED", "MERGED"]),
             };
             let pages = self
-                .graphql_pages(
+                .graphql_pages_since(
                     QUERY,
                     json!({ "owner": repo.owner, "name": repo.name, "states": states }),
                     "/data/repository/pullRequests/pageInfo",

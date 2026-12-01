@@ -169,9 +169,7 @@ impl GitHub {
             return Ok(None);
         }
         let etag = header(response.headers(), "etag")?;
-        let date = header(response.headers(), "date")?
-            .ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
-        let since = since_from_date(&date)?;
+        let since = since_from_headers(response.headers())?;
         let mut bodies = Vec::new();
         loop {
             let next = match header(response.headers(), "link")? {
@@ -230,9 +228,25 @@ impl GitHub {
         Ok((body, headers))
     }
 
-    /// Fetches every page of a paged GraphQL connection. `page_info` points at the connection's
-    /// `pageInfo` inside `data`.
+    /// Fetches every page of a paged GraphQL connection and returns their bodies. `page_info`
+    /// points at the connection's `pageInfo` inside `data`. It reads no `Date`, so a missing or
+    /// unreadable one does not fail it.
     pub(crate) async fn graphql_pages(
+        &self,
+        query: &str,
+        variables: Value,
+        page_info: &str,
+    ) -> Result<Vec<String>, CoreError> {
+        let (bodies, _) = graphql_page_loop(variables, page_info, |variables| {
+            self.graphql_answer(query, variables)
+        })
+        .await?;
+        Ok(bodies)
+    }
+
+    /// Like `graphql_pages`, with the `since` a later change request starts from, taken from the
+    /// first page's `Date`.
+    pub(crate) async fn graphql_pages_since(
         &self,
         query: &str,
         variables: Value,
@@ -242,12 +256,10 @@ impl GitHub {
             self.graphql_answer(query, variables)
         })
         .await?;
-        let date = header(&headers, "date")?
-            .ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
         Ok(Pages {
             bodies,
             etag: None,
-            since: since_from_date(&date)?,
+            since: since_from_headers(&headers)?,
         })
     }
 }
@@ -268,12 +280,7 @@ where
     let mut first = None;
     loop {
         let (body, headers) = fetch(variables.clone()).await?;
-        if first.is_none() {
-            let date = header(&headers, "date")?
-                .ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
-            since_from_date(&date)?;
-            first = Some(headers);
-        }
+        first.get_or_insert(headers);
         let info: Value = serde_json::from_str(&body).map_err(|error| {
             CoreError::other(format!("GitHub sent an unreadable response: {error}"))
         })?;
@@ -302,6 +309,14 @@ fn header(headers: &HeaderMap, name: &str) -> Result<Option<String>, CoreError> 
 /// a conditional request: the list has not changed since the ETag it sent.
 fn is_answer(status: StatusCode) -> bool {
     status.is_success() || status == StatusCode::NOT_MODIFIED
+}
+
+/// The `since` a fetch stores, from its response's `Date`. The one reader of `Date`, so only a
+/// fetch that stores `since` fails without it.
+fn since_from_headers(headers: &HeaderMap) -> Result<String, CoreError> {
+    let date =
+        header(headers, "date")?.ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
+    since_from_date(&date)
 }
 
 /// One minute before an HTTP `Date`, as the ISO 8601 that `since` takes.
@@ -350,7 +365,9 @@ mod tests {
     use reqwest::header::{DATE, HeaderMap, HeaderValue};
     use serde_json::{Value, json};
 
-    use super::{GitHub, graphql_page_loop, is_answer, next_link, since_from_date};
+    use super::{
+        GitHub, graphql_page_loop, is_answer, next_link, since_from_date, since_from_headers,
+    };
     use crate::{CoreError, IssueState, RepoRef};
 
     fn page(has_next_page: bool, end_cursor: &str) -> String {
@@ -445,6 +462,27 @@ mod tests {
     #[test]
     fn since_from_date_refuses_an_unreadable_date() {
         assert!(since_from_date("yesterday").is_err());
+    }
+
+    #[test]
+    fn since_from_headers_without_a_date_is_an_error() {
+        assert_eq!(
+            since_from_headers(&HeaderMap::new()),
+            Err(CoreError::other("GitHub sent no Date header"))
+        );
+    }
+
+    #[test]
+    fn since_from_headers_is_one_minute_before_github_date() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            DATE,
+            HeaderValue::from_static("Sun, 08 Nov 2026 13:20:05 GMT"),
+        );
+        assert_eq!(
+            since_from_headers(&headers).unwrap(),
+            "2026-11-08T13:19:05Z"
+        );
     }
 
     #[test]
