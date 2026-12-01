@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::hash::Hash;
+use std::sync::Arc;
 
 use crate::{Issue, IssueState, PullRequest, PullRequestState};
 
@@ -36,6 +37,9 @@ pub struct ListCache<S, T> {
     lists: HashMap<S, List<T>>,
     since: Option<String>,
     etag: Option<String>,
+    /// One gate per state, held across that state's full fetch, so a second call for it waits
+    /// for that fetch instead of starting another.
+    fetching: HashMap<S, Arc<tokio::sync::Mutex<()>>>,
 }
 
 struct List<T> {
@@ -51,6 +55,7 @@ impl<S, T> Default for ListCache<S, T> {
             lists: HashMap::new(),
             since: None,
             etag: None,
+            fetching: HashMap::new(),
         }
     }
 }
@@ -69,6 +74,8 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
 
     /// Stores a full fetch of `state`. `since` is the GitHub time the fetch started at, and the
     /// earliest one held is kept, because asking for changes from too early only repeats some.
+    /// The ETag goes every time, so the next change request is answered in full: a change merged
+    /// while this fetch paged reached no list of `state`, and the ETag would answer it `304`.
     pub fn replace(&mut self, state: S, items: Vec<T>, since: String) {
         let items = items
             .into_iter()
@@ -76,6 +83,7 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
             .collect();
         self.lists.insert(state, List { items });
         self.since_no_later_than(since);
+        self.etag = None;
     }
 
     /// Moves `since` back to `since` if it is later, so the next change request answers in full
@@ -157,6 +165,33 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
     }
 }
 
+/// Fetches `state` in full with `fetch`, which gives its items and the GitHub time it started
+/// at, and stores it, unless `state` is cached already.
+///
+/// The fetch runs with only `state`'s gate held, never the cache lock, so a call for a state
+/// already cached answers at once. A second call for `state` waits on the gate and then reads
+/// the list the first call stored, or fetches it itself when that fetch failed.
+pub(crate) async fn fetch_once<S: Copy + Eq + Hash, T: Listed, E>(
+    cache: &tokio::sync::Mutex<ListCache<S, T>>,
+    state: S,
+    fetch: impl Future<Output = Result<(Vec<T>, String), E>>,
+) -> Result<(), E> {
+    let gate = {
+        let mut held = cache.lock().await;
+        if held.lists.contains_key(&state) {
+            return Ok(());
+        }
+        Arc::clone(held.fetching.entry(state).or_default())
+    };
+    let _fetching = gate.lock().await;
+    if cache.lock().await.lists.contains_key(&state) {
+        return Ok(());
+    }
+    let (items, since) = fetch.await?;
+    cache.lock().await.replace(state, items, since);
+    Ok(())
+}
+
 /// Drops each item of `state`'s cached list that `read` does not list. `read` gives the numbers
 /// GitHub lists in `state` now and the GitHub time the read started at. A state never cached is
 /// left alone, and `read` is never awaited for it, so a first load spends nothing on it.
@@ -187,13 +222,14 @@ mod tests {
     use std::collections::HashSet;
     use std::future::{Future, poll_fn};
     use std::pin::{Pin, pin};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::task::Poll;
     use std::time::Duration;
 
     use tokio::sync::{Mutex, oneshot};
     use tokio::time::timeout;
 
-    use super::{IssueCache, drop_unlisted};
+    use super::{IssueCache, drop_unlisted, fetch_once};
     use crate::{Issue, IssueState};
 
     const T0: &str = "2026-11-30T10:00:00Z";
@@ -242,6 +278,78 @@ mod tests {
             Poll::Pending => Poll::Ready(None),
         })
         .await
+    }
+
+    type Fetched = Result<(Vec<Issue>, String), &'static str>;
+
+    /// A fetch that answers once `released` is sent to.
+    async fn held_fetch(released: oneshot::Receiver<()>) -> Fetched {
+        released.await.map_err(|_| "never released")?;
+        Ok((vec![], T0.into()))
+    }
+
+    /// A fetch that records that it ran.
+    async fn recorded(ran: &AtomicBool) -> Fetched {
+        ran.store(true, Ordering::SeqCst);
+        Ok((vec![], T0.into()))
+    }
+
+    #[tokio::test]
+    async fn fetch_once_of_one_state_does_not_hold_up_a_cached_state() {
+        let cache = Mutex::new(IssueCache::default());
+        cache
+            .lock()
+            .await
+            .replace(IssueState::Open, vec![], T0.into());
+        let (release, released) = oneshot::channel();
+        let mut closed = pin!(fetch_once(&cache, IssueState::Closed, held_fetch(released)));
+        assert!(poll_once(closed.as_mut()).await.is_none());
+
+        assert!(cache.try_lock().is_ok());
+        let ran = AtomicBool::new(false);
+        let mut open = pin!(fetch_once(&cache, IssueState::Open, recorded(&ran)));
+        assert_eq!(poll_once(open.as_mut()).await, Some(Ok(())));
+        assert!(!ran.load(Ordering::SeqCst));
+
+        release.send(()).unwrap();
+        assert_eq!(closed.await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn fetch_once_fetches_a_state_once_when_two_calls_ask_for_it_together() {
+        let cache = Mutex::new(IssueCache::default());
+        let (release, released) = oneshot::channel();
+        let mut first = pin!(fetch_once(&cache, IssueState::Closed, held_fetch(released)));
+        assert!(poll_once(first.as_mut()).await.is_none());
+        let ran = AtomicBool::new(false);
+        let mut second = pin!(fetch_once(&cache, IssueState::Closed, recorded(&ran)));
+        assert!(poll_once(second.as_mut()).await.is_none());
+
+        release.send(()).unwrap();
+        let (first, second) = tokio::join!(first, second);
+
+        assert_eq!(first, Ok(()));
+        assert_eq!(second, Ok(()));
+        assert!(!ran.load(Ordering::SeqCst));
+        assert!(cache.lock().await.list(IssueState::Closed).is_some());
+    }
+
+    #[tokio::test]
+    async fn fetch_once_fetches_again_after_a_failed_fetch() {
+        let cache = Mutex::new(IssueCache::default());
+        let failed = fetch_once(&cache, IssueState::Closed, async {
+            Err::<(Vec<Issue>, String), _>("GitHub did not answer")
+        })
+        .await;
+        assert_eq!(failed, Err("GitHub did not answer"));
+        assert!(cache.lock().await.list(IssueState::Closed).is_none());
+
+        let ran = AtomicBool::new(false);
+        let fetched = fetch_once(&cache, IssueState::Closed, recorded(&ran)).await;
+
+        assert_eq!(fetched, Ok(()));
+        assert!(ran.load(Ordering::SeqCst));
+        assert!(cache.lock().await.list(IssueState::Closed).is_some());
     }
 
     #[tokio::test]

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::lists::{IssueCache, drop_unlisted};
+use crate::lists::{IssueCache, drop_unlisted, fetch_once};
 use crate::{CoreError, GitHub, Issue, IssueState, RepoRef};
 
 /// The numbers of every issue in one state, oldest first. Creation order never changes while the
@@ -53,8 +53,7 @@ impl GitHub {
             })
             .await?;
         }
-        let mut cache = cache.lock().await;
-        if cache.list(state).is_none() {
+        fetch_once(&cache, state, async {
             let pages = self
                 .get_pages(
                     &["repos", &repo.owner, &repo.name, "issues"],
@@ -67,10 +66,12 @@ impl GitHub {
                 )
                 .await?;
             let issues = issues_from_pages(pages.bodies.iter().map(String::as_str))?;
-            cache.replace(state, issues, pages.since);
-        }
-        // Right after a full fetch this merges what moved while it paged, and leaves the ETag
-        // that makes the first switch free.
+            Ok::<_, CoreError>((issues, pages.since))
+        })
+        .await?;
+        let mut cache = cache.lock().await;
+        // Right after a full fetch this merges what moved while it paged, and stores the ETag
+        // that makes the next switch free.
         self.merge_issue_changes(repo, &mut cache).await?;
         Ok(cache.list(state).unwrap_or_default())
     }

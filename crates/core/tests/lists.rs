@@ -174,18 +174,50 @@ fn merge_drops_an_issue_closed_since_when_closed_was_never_fetched() {
 }
 
 #[test]
-fn since_keeps_the_earliest_full_fetch_and_drops_the_etag_when_it_moves() {
+fn replace_keeps_the_earliest_since_and_drops_the_etag() {
     let mut cache = IssueCache::default();
     cache.replace(IssueState::Open, vec![], "2026-11-08T12:00:00Z".into());
     cache.set_etag(Some("W/\"a\"".into()));
 
     cache.replace(IssueState::Closed, vec![], "2026-11-08T12:30:00Z".into());
     assert_eq!(cache.since(), Some("2026-11-08T12:00:00Z"));
-    assert_eq!(cache.etag(), Some("W/\"a\""));
+    assert_eq!(cache.etag(), None);
 
     cache.advance("2026-11-08T13:00:00Z".into());
     assert_eq!(cache.since(), Some("2026-11-08T13:00:00Z"));
     assert_eq!(cache.etag(), None);
+}
+
+/// Closed is fetched in full while a refresh of Open merges a change that closes #2. Closed is
+/// not cached yet, so #2 joins no list, and the Closed fetch had paged past #2 before it closed.
+#[test]
+fn replace_after_a_change_merged_during_its_fetch_asks_for_that_change_again() {
+    let open = page(&[
+        issue(2, "open", "2026-11-06T10:00:00Z"),
+        issue(1, "open", "2026-11-05T10:00:00Z"),
+    ]);
+    let mut cache = IssueCache::default();
+    cache.replace(
+        IssueState::Open,
+        issues_from_pages([open.as_str()]).unwrap(),
+        SINCE.into(),
+    );
+    let changes = page(&[issue(2, "closed", "2026-11-08T12:40:00Z")]);
+    cache.merge(issue_changes_from_pages([changes.as_str()]).unwrap());
+    cache.answered(1, "2026-11-08T12:44:00Z".into(), Some("W/\"a\"".into()));
+
+    let closed = page(&[issue(4, "closed", "2026-11-04T10:00:00Z")]);
+    cache.replace(
+        IssueState::Closed,
+        issues_from_pages([closed.as_str()]).unwrap(),
+        "2026-11-08T12:30:00Z".into(),
+    );
+
+    assert_eq!(cache.etag(), None);
+    assert_eq!(cache.since(), Some(SINCE));
+    cache.merge(issue_changes_from_pages([changes.as_str()]).unwrap());
+    assert_eq!(numbers(cache.list(IssueState::Closed)), Some(vec![2, 4]));
+    assert_eq!(numbers(cache.list(IssueState::Open)), Some(vec![1]));
 }
 
 #[test]
