@@ -113,16 +113,21 @@
   /** Focuses the card's Move to button or, when the card has no lane left to go to and so no
    *  button, its open button, unless the user has since focused something else. A card moved into
    *  the Readiness view's Done strip is not on screen, so the strip's button takes the focus, and
-   *  gives it back to the card when a refused move puts the card back on screen. */
+   *  gives it back to the card when a refused move puts the card back on screen. A strip the user
+   *  focused is something else, so only the strip focus given for this card is taken back. */
+  let stripFocusFor: string | null = null;
+
   async function focusCard(itemId: string) {
     await tick();
     const active = document.activeElement;
-    if (active !== null && active !== document.body && !active.hasAttribute('data-strip')) return;
+    if (active !== null && active !== document.body && !(active.hasAttribute('data-strip') && stripFocusFor === itemId)) return;
     const card = document.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`);
     if (card === null) {
+      stripFocusFor = itemId;
       document.querySelector<HTMLElement>('[data-strip]')?.focus();
       return;
     }
+    stripFocusFor = null;
     (card.querySelector<HTMLElement>('[data-move]') ?? card.querySelector<HTMLElement>('.open'))?.focus();
   }
 
