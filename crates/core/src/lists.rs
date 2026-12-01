@@ -75,6 +75,12 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
             .map(|item| (item.number(), item))
             .collect();
         self.lists.insert(state, List { items });
+        self.since_no_later_than(since);
+    }
+
+    /// Moves `since` back to `since` if it is later, so the next change request answers in full
+    /// from then. The stored ETag was for the later `since`, so it goes too.
+    fn since_no_later_than(&mut self, since: String) {
         if self.since.as_ref().is_none_or(|held| since < *held) {
             self.since = Some(since);
             self.etag = None;
@@ -103,7 +109,8 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
     /// Drops each item of `state`'s list whose number is not in `numbers`, the numbers GitHub
     /// lists in that state now, and touches no other list. Returns whether it dropped any. A drop
     /// also drops the ETag, so the next change request answers in full and puts back an item the
-    /// numbers missed because it changed while they were read.
+    /// numbers missed because it changed while they were read. That holds only while `since` is
+    /// no later than the read's start, which `drop_unlisted` sees to.
     pub fn retain(&mut self, state: S, numbers: &HashSet<u32>) -> bool {
         let Some(list) = self.lists.get_mut(&state) else {
             return false;
@@ -153,17 +160,24 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
 /// Drops each item of `state`'s cached list that `read` does not list. `read` gives the numbers
 /// GitHub lists in `state` now and the GitHub time the read started at. A state never cached is
 /// left alone, and `read` is never awaited for it, so a first load spends nothing on it.
+///
+/// `read` runs with no lock held, so a switch to a cached list never waits for every page of
+/// numbers. Another call's change request can then run during the read, merge an item the
+/// numbers miss and move `since` past that change. So a drop also moves `since` back to the
+/// read's start, and the change request that follows puts that item back.
 pub(crate) async fn drop_unlisted<S: Copy + Eq + Hash, T: Listed, E>(
     cache: &tokio::sync::Mutex<ListCache<S, T>>,
     state: S,
     read: impl Future<Output = Result<(HashSet<u32>, String), E>>,
 ) -> Result<(), E> {
-    let mut cache = cache.lock().await;
-    if cache.list(state).is_none() {
+    if !cache.lock().await.lists.contains_key(&state) {
         return Ok(());
     }
-    let (numbers, _started) = read.await?;
-    cache.retain(state, &numbers);
+    let (numbers, started) = read.await?;
+    let mut cache = cache.lock().await;
+    if cache.retain(state, &numbers) {
+        cache.since_no_later_than(started);
+    }
     Ok(())
 }
 

@@ -25,7 +25,8 @@ impl GitHub {
     /// for the issues changed since, which costs nothing against the REST limit when none did.
     /// With `recheck`, a list cached before this call first drops every issue GitHub no longer
     /// lists in that state, such as a deleted or transferred one, which spends GraphQL points.
-    /// Only a refresh the user asks for passes it.
+    /// Only a refresh the user asks for passes it. The numbers are read with no cache lock held,
+    /// so another state's list is not held up while they page.
     pub async fn list_issues(
         &self,
         repo: &RepoRef,
