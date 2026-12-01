@@ -1,20 +1,56 @@
+use std::collections::HashSet;
+
 use serde::Deserialize;
+use serde_json::json;
 
 use crate::lists::IssueCache;
 use crate::{CoreError, GitHub, Issue, IssueState, RepoRef};
+
+/// The numbers of every issue in one state, oldest first. Creation order never changes while the
+/// pages load, so no issue moves past a page boundary.
+const NUMBERS: &str = r"
+query($owner: String!, $name: String!, $states: [IssueState!], $after: String) {
+  repository(owner: $owner, name: $name) {
+    issues(states: $states, orderBy: { field: CREATED_AT, direction: ASC }, first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number }
+    }
+  }
+}
+";
 
 impl GitHub {
     /// Every issue in the repository with the given state, most recently updated first. Pull
     /// requests are left out. The first call for a state fetches every page. Later calls ask only
     /// for the issues changed since, which costs nothing against the REST limit when none did.
+    /// With `recheck`, a list cached before this call first drops every issue GitHub no longer
+    /// lists in that state, such as a deleted or transferred one, which spends GraphQL points.
+    /// Only a refresh the user asks for passes it.
     pub async fn list_issues(
         &self,
         repo: &RepoRef,
         state: IssueState,
+        recheck: bool,
     ) -> Result<Vec<Issue>, CoreError> {
         let cache = self.issue_cache(repo);
         let mut cache = cache.lock().await;
-        if cache.list(state).is_none() {
+        if cache.list(state).is_some() {
+            if recheck {
+                let states = match state {
+                    IssueState::Open => json!(["OPEN"]),
+                    IssueState::Closed => json!(["CLOSED"]),
+                };
+                let pages = self
+                    .graphql_pages(
+                        NUMBERS,
+                        json!({ "owner": repo.owner, "name": repo.name, "states": states }),
+                        "/data/repository/issues/pageInfo",
+                    )
+                    .await?;
+                let numbers = issue_numbers_from_graphql_pages(pages.iter().map(String::as_str))?;
+                cache.retain(state, &numbers);
+            }
+        } else {
             let pages = self
                 .get_pages(
                     &["repos", &repo.owner, &repo.name, "issues"],
@@ -37,7 +73,7 @@ impl GitHub {
 
     /// Merges the issues changed since the last fetch, in every state, so one closed since leaves
     /// Open and joins Closed. A deleted or transferred issue is never reported as changed, so it
-    /// stays listed until the app restarts (#35).
+    /// stays listed until a recheck in `list_issues` drops it.
     async fn merge_issue_changes(
         &self,
         repo: &RepoRef,
@@ -85,6 +121,30 @@ pub fn issue_changes_from_pages<'a>(
     pages: impl IntoIterator<Item = &'a str>,
 ) -> Result<Vec<(IssueState, Issue)>, CoreError> {
     Ok(issues_from_nodes(nodes_from_pages(pages)?))
+}
+
+/// Turns the bodies of the issue-number GraphQL query's pages into one set of numbers. A body
+/// with no issue list is an error, never an empty set, because an empty set would empty the list.
+pub fn issue_numbers_from_graphql_pages<'a>(
+    pages: impl IntoIterator<Item = &'a str>,
+) -> Result<HashSet<u32>, CoreError> {
+    let mut numbers = HashSet::new();
+    for page in pages {
+        let page: NumbersPage = serde_json::from_str(page).map_err(|error| {
+            CoreError::other(format!(
+                "GitHub sent an unexpected issue number list: {error}"
+            ))
+        })?;
+        numbers.extend(
+            page.data
+                .repository
+                .issues
+                .nodes
+                .into_iter()
+                .map(|node| node.number),
+        );
+    }
+    Ok(numbers)
 }
 
 fn nodes_from_pages<'a>(
@@ -154,4 +214,29 @@ struct Login {
 #[derive(Deserialize)]
 struct Label {
     name: String,
+}
+
+#[derive(Deserialize)]
+struct NumbersPage {
+    data: NumbersData,
+}
+
+#[derive(Deserialize)]
+struct NumbersData {
+    repository: NumbersRepository,
+}
+
+#[derive(Deserialize)]
+struct NumbersRepository {
+    issues: NumbersConnection,
+}
+
+#[derive(Deserialize)]
+struct NumbersConnection {
+    nodes: Vec<NumberNode>,
+}
+
+#[derive(Deserialize)]
+struct NumberNode {
+    number: u32,
 }
