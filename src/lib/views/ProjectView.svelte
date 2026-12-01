@@ -112,10 +112,12 @@
 
   /** Focuses the card's Move to button or, when the card has no lane left to go to and so no
    *  button, its open button, unless the user has since focused something else. A card moved into
-   *  the Readiness view's Done strip is not on screen, so the strip's button takes the focus. */
+   *  the Readiness view's Done strip is not on screen, so the strip's button takes the focus, and
+   *  gives it back to the card when a refused move puts the card back on screen. */
   async function focusCard(itemId: string) {
     await tick();
-    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && !active.hasAttribute('data-strip')) return;
     const card = document.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`);
     if (card === null) {
       document.querySelector<HTMLElement>('[data-strip]')?.focus();
@@ -348,6 +350,7 @@
                 <section
                   class="column strip"
                   class:target={dropTarget === column}
+                  class:waiting={column.cards.some((each) => near.waiting.has(each.item_id) || each.item_id === selected)}
                   aria-label={column.name}
                   ondragover={(event) => dragOver(event, column)}
                   ondragleave={(event) => dragLeave(event, column)}
@@ -616,6 +619,10 @@
   }
   .strip {
     width: 36px;
+  }
+  .strip.waiting {
+    outline: 2px dashed var(--accent);
+    outline-offset: 1px;
   }
   .strip button {
     flex: 1;
