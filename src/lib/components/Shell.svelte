@@ -14,6 +14,7 @@
   const workspace = new Workspace();
   const repos = new Load('repository list', api.listRepos);
   let signOutError = $state<string | null>(null);
+  const failure = $derived(repos.status.failure);
 
   const byKey = $derived(
     new Map(repos.current.state.kind === 'ready' ? repos.current.state.value.map((repo): [string, Repo] => [repoKey(repo.ref), repo]) : []),
@@ -44,13 +45,17 @@
   <aside class="sidebar">
     <div class="sidebar-head">
       <h2>Repositories</h2>
-      <RefreshControl status={repos.status} refresh={() => void repos.refresh()} title="Refresh the repository list" />
+      <!-- The failure is drawn at the sidebar's foot, so the header keeps one height. -->
+      <RefreshControl status={{ ...repos.status, failure: null }} refresh={() => void repos.refresh()} title="Refresh the repository list" />
     </div>
     <LoadView load={repos}>
       {#snippet children(list)}
         <Sidebar repos={list} {workspace} />
       {/snippet}
     </LoadView>
+    {#if failure !== null}
+      <p class="refresh-failed" role="alert">Refresh failed. {describeError(failure.error, failure.what)}</p>
+    {/if}
   </aside>
 
   <section class="main">
@@ -109,6 +114,17 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-muted);
+  }
+  .refresh-failed {
+    flex: none;
+    margin: 0;
+    max-height: 7em;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    padding: 6px 10px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--danger);
   }
   .main {
     flex: 1;
