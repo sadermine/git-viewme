@@ -268,6 +268,7 @@ struct GraphqlPull {
 }
 
 /// GraphQL gives a `Bot` its login without the `[bot]` that REST's `user.login` carries.
+/// The Copilot coding agent differs by more: GraphQL names it `copilot-swe-agent` and REST `Copilot`.
 #[derive(Deserialize)]
 struct GraphqlAuthor {
     login: String,
@@ -277,10 +278,10 @@ struct GraphqlAuthor {
 
 impl GraphqlAuthor {
     fn rest_login(self) -> String {
-        if self.typename == "Bot" {
-            format!("{}[bot]", self.login)
-        } else {
-            self.login
+        match (self.typename.as_str(), self.login.as_str()) {
+            ("Bot", "copilot-swe-agent") => "Copilot".into(),
+            ("Bot", _) => format!("{}[bot]", self.login),
+            _ => self.login,
         }
     }
 }
