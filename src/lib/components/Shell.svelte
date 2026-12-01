@@ -19,9 +19,14 @@
     new Map(repos.current.state.kind === 'ready' ? repos.current.state.value.map((repo): [string, Repo] => [repoKey(repo.ref), repo]) : []),
   );
 
-  /** F5 refreshes the active tab (RepoTab) and never reloads the window, which would close every tab. */
+  /**
+   * No key reloads the window, because a reload closes every tab. F5, Ctrl+R, Ctrl+Shift+R and the Browser Refresh key
+   * all lose their default here; only F5 refreshes, through RepoTab. Ctrl+R is matched by physical key too, so a
+   * non-Latin layout is covered, and never with Alt held, so AltGr characters still type.
+   */
   function key(event: KeyboardEvent) {
-    if (event.key === 'F5') event.preventDefault();
+    const ctrlR = event.ctrlKey && !event.altKey && (event.code === 'KeyR' || event.key.toLowerCase() === 'r');
+    if (event.key === 'F5' || event.key === 'BrowserRefresh' || ctrlR) event.preventDefault();
   }
 
   async function signOut() {
