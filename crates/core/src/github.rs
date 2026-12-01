@@ -347,9 +347,46 @@ fn next_link(header: &str) -> Result<Option<Url>, CoreError> {
 #[cfg(test)]
 mod tests {
     use reqwest::StatusCode;
+    use reqwest::header::{DATE, HeaderMap, HeaderValue};
+    use serde_json::{Value, json};
 
-    use super::{GitHub, is_answer, next_link, since_from_date};
-    use crate::{IssueState, RepoRef};
+    use super::{GitHub, graphql_page_loop, is_answer, next_link, since_from_date};
+    use crate::{CoreError, IssueState, RepoRef};
+
+    fn page(has_next_page: bool, end_cursor: &str) -> String {
+        json!({ "data": { "items": { "pageInfo": {
+            "hasNextPage": has_next_page,
+            "endCursor": end_cursor,
+        } } } })
+        .to_string()
+    }
+
+    #[tokio::test]
+    async fn graphql_page_loop_reads_every_page_without_a_readable_date_header() {
+        let mut yesterday = HeaderMap::new();
+        yesterday.insert(DATE, HeaderValue::from_static("yesterday"));
+        let mut unreadable = HeaderMap::new();
+        unreadable.insert(DATE, HeaderValue::from_bytes(&[0xFF]).unwrap());
+        let first = page(true, "c1");
+        let second = page(false, "c2");
+        for (case, first_headers) in [
+            ("no Date", HeaderMap::new()),
+            ("Date: yesterday", yesterday),
+            ("Date of byte 0xFF", unreadable),
+        ] {
+            let pages = graphql_page_loop(json!({}), "/data/items/pageInfo", |variables: Value| {
+                let answer = match variables["after"].as_str() {
+                    None => Ok((first.clone(), first_headers.clone())),
+                    Some("c1") => Ok((second.clone(), HeaderMap::new())),
+                    Some(other) => Err(CoreError::other(format!("asked for after {other}"))),
+                };
+                async move { answer }
+            })
+            .await;
+            let (bodies, _) = pages.unwrap_or_else(|error| panic!("{case}: {error:?}"));
+            assert_eq!(bodies, [first.clone(), second.clone()], "{case}");
+        }
+    }
 
     #[test]
     fn cached_lists_are_dropped_when_the_account_changes() {
