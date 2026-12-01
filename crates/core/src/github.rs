@@ -25,8 +25,8 @@ pub struct GitHub {
 }
 
 /// One kind of cached list for every repository, for one account. Each repository's cache has its
-/// own lock, held across its fetch, so two tabs never fetch the same list at once while other
-/// repositories load freely.
+/// own lock, held across a change request and never across a full fetch, so a list already
+/// cached answers while another state pages, and other repositories load freely.
 struct Lists<C> {
     account: u64,
     repos: HashMap<RepoRef, Arc<tokio::sync::Mutex<C>>>,
