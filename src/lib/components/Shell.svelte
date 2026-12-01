@@ -97,9 +97,8 @@
   }
   .sidebar-head {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
+    flex-direction: column;
+    gap: 2px;
     padding: 8px 10px 4px;
   }
   h2 {
