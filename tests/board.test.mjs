@@ -83,6 +83,9 @@ test('a card in one of two option lanes can move to the other one only', () => {
 /** A link to issue `number`, whose card is `itemId`, or null when it is not on the board. */
 const link = (number, state, itemId) => ({ number, title: `Issue ${number}`, state, repository: 'o/r', item_id: itemId });
 
+/** The two groups `related` returns, as arrays. */
+const groups = ({ blockers, waiting }) => ({ blockers: [...blockers], waiting: [...waiting] });
+
 /** Adds `links` as the blockers of the card with `id`. */
 function blockedBy(value, id, ...links) {
   value.columns.flatMap((column) => column.cards).find((each) => each.item_id === id).blocked_by = links;
@@ -174,15 +177,23 @@ test('a blocker lists the cards it unblocks, and each is related to the other', 
     unblocks(shown, y).map((each) => each.item_id),
     ['x', 'w'],
   );
-  assert.deepEqual([...related(shown, 'x')], ['y']);
-  assert.deepEqual([...related(shown, 'y')], ['x', 'w']);
-  assert.deepEqual([...related(shown, null)], []);
+  assert.deepEqual(groups(related(shown, 'x')), { blockers: ['y'], waiting: [] });
+  assert.deepEqual(groups(related(shown, 'y')), { blockers: [], waiting: ['x', 'w'] });
+  assert.deepEqual(groups(related(shown, null)), { blockers: [], waiting: [] });
+});
+
+test('related_keeps_the_cards_it_waits_on_apart_from_the_cards_waiting_on_it', () => {
+  const shown = blockedBy(board({ Backlog: ['x', 'z'], Ready: ['y'] }), 'y', link(1, 'open', 'x'));
+  blockedBy(shown, 'z', link(2, 'open', 'y'));
+  assert.deepEqual(groups(related(shown, 'y')), { blockers: ['x'], waiting: ['z'] });
+  blockedBy(shown, 'x', link(2, 'open', 'y'));
+  assert.deepEqual(groups(related(shown, 'y')), { blockers: ['x'], waiting: ['z'] });
 });
 
 test('a cleared blocker unblocks nothing and relates to nothing', () => {
   const shown = blockedBy(board({ Ready: ['x'], Done: ['y'] }), 'x', link(2, 'open', 'y'));
   assert.deepEqual(unblocks(shown, shown.columns[1].cards[0]), []);
-  assert.deepEqual([...related(shown, 'x')], []);
+  assert.deepEqual(groups(related(shown, 'x')), { blockers: [], waiting: [] });
 });
 
 test('moving the blocker to Done on the board on screen lets the waiting card start', () => {

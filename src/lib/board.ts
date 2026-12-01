@@ -78,12 +78,16 @@ export function unblocks(board: Board, card: Card): Card[] {
   return waitingOn(board).get(card.item_id) ?? [];
 }
 
-/** The cards the card with `itemId` waits on and the cards waiting on it, by item ID. */
-export function related(board: Board, itemId: string | null): Set<string> {
+/** The cards the card with `itemId` waits on, and the cards waiting on it, by item ID. A card in
+ *  both groups, as in a cycle, is a blocker only. */
+export type Related = { blockers: Set<string>; waiting: Set<string> };
+
+export function related(board: Board, itemId: string | null): Related {
   const card = itemId === null ? undefined : laneOf(board, itemId)?.cards.find((each) => each.item_id === itemId);
-  if (card === undefined) return new Set();
-  const waitsOn = blockersLeft(board, card).flatMap((link) => (link.item_id === null ? [] : [link.item_id]));
-  return new Set([...waitsOn, ...unblocks(board, card).map((each) => each.item_id)]);
+  if (card === undefined) return { blockers: new Set(), waiting: new Set() };
+  const blockers = new Set(blockersLeft(board, card).flatMap((link) => (link.item_id === null ? [] : [link.item_id])));
+  const waiting = new Set(unblocks(board, card).flatMap((each) => (blockers.has(each.item_id) ? [] : [each.item_id])));
+  return { blockers, waiting };
 }
 
 /** A part of a lane in the Readiness view. `name` is null when the lane is not split. */

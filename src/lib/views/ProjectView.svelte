@@ -10,6 +10,7 @@
     sections,
     waitingOn,
     withPendingMoves,
+    type Related,
   } from '#lib/board.ts';
   import LoadView from '#lib/components/LoadView.svelte';
   import Notice from '#lib/components/Notice.svelte';
@@ -177,7 +178,7 @@
 
 <svelte:window onkeydown={clearSelection} />
 
-{#snippet cardView(value: Board, targets: Column[], card: Card, waits: Map<string, Card[]>, near: Set<string>)}
+{#snippet cardView(value: Board, targets: Column[], card: Card, waits: Map<string, Card[]>, near: Related)}
   {@const busy = pending[card.item_id] !== undefined}
   {@const readiness = mode === 'readiness'}
   <article
@@ -185,7 +186,7 @@
     data-card={card.item_id}
     class:dragging={dragging === card.item_id}
     class:selected={readiness && selected === card.item_id}
-    class:related={near.has(card.item_id)}
+    class:related={near.blockers.has(card.item_id) || near.waiting.has(card.item_id)}
     aria-busy={busy}
     draggable={targets.length > 0 && !busy}
     onpointerdown={() => {
@@ -305,7 +306,7 @@
         {:else}
           {@const readiness = mode === 'readiness'}
           {@const waits = readiness ? waitingOn(value) : new Map<string, Card[]>()}
-          {@const near = readiness ? related(value, selected) : new Set<string>()}
+          {@const near = readiness ? related(value, selected) : related(value, null)}
           <div class="board">
             {#each value.columns as column (column.option_id ?? '')}
               {@const targets = moveTargets(value, column)}
