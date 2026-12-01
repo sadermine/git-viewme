@@ -4,6 +4,7 @@ use git_viewme_core::{
     pull_request_changes_from_pages,
 };
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 const SINCE: &str = "2026-11-08T12:00:00Z";
 
@@ -71,6 +72,52 @@ fn cached_issues() -> IssueCache {
         SINCE.into(),
     );
     cache
+}
+
+#[test]
+fn retain_drops_an_issue_the_numbers_lack_and_leaves_the_other_state() {
+    let mut cache = cached_issues();
+
+    let dropped = cache.retain(IssueState::Open, &HashSet::from([1, 3]));
+
+    assert!(dropped);
+    assert_eq!(numbers(cache.list(IssueState::Open)), Some(vec![3, 1]));
+    assert_eq!(numbers(cache.list(IssueState::Closed)), Some(vec![4]));
+}
+
+#[test]
+fn retain_drops_the_etag_only_when_it_dropped_an_issue() {
+    let mut cache = cached_issues();
+    cache.set_etag(Some("\"etag\"".into()));
+
+    let kept_all = cache.retain(IssueState::Open, &HashSet::from([1, 2, 3, 9]));
+
+    assert!(!kept_all);
+    assert_eq!(cache.etag(), Some("\"etag\""));
+
+    let dropped = cache.retain(IssueState::Open, &HashSet::from([1, 2]));
+
+    assert!(dropped);
+    assert_eq!(cache.etag(), None);
+}
+
+#[test]
+fn retain_of_a_state_never_fetched_changes_nothing() {
+    let open = page(&[issue(1, "open", "2026-11-05T10:00:00Z")]);
+    let mut cache = IssueCache::default();
+    cache.replace(
+        IssueState::Open,
+        issues_from_pages([open.as_str()]).unwrap(),
+        SINCE.into(),
+    );
+    cache.set_etag(Some("\"etag\"".into()));
+
+    let dropped = cache.retain(IssueState::Closed, &HashSet::new());
+
+    assert!(!dropped);
+    assert_eq!(numbers(cache.list(IssueState::Closed)), None);
+    assert_eq!(numbers(cache.list(IssueState::Open)), Some(vec![1]));
+    assert_eq!(cache.etag(), Some("\"etag\""));
 }
 
 #[test]

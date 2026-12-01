@@ -46,14 +46,15 @@ export const session = new SessionStore();
 export class Load<T> implements Refreshable {
   current = $state<Loaded<T>>(firstLoad());
   readonly what: string;
-  #fetch: () => Promise<T>;
+  #fetch: (refresh: boolean) => Promise<T>;
   #flight = new SingleFlight();
 
-  /** `what` names the data in messages, as in "Loading the {what}". */
-  constructor(what: string, fetch: () => Promise<T>) {
+  /** `what` names the data in messages, as in "Loading the {what}". `fetch` gets `true` for a
+   *  refresh and `false` for the first load. */
+  constructor(what: string, fetch: (refresh: boolean) => Promise<T>) {
     this.what = what;
     this.#fetch = fetch;
-    void this.#flight.run(() => this.#fetchAndSettle());
+    void this.#flight.run(() => this.#fetchAndSettle(false));
   }
 
   get status(): RefreshStatus {
@@ -64,14 +65,14 @@ export class Load<T> implements Refreshable {
   refresh(): Promise<void> {
     return this.#flight.run(() => {
       this.current = begin(this.current);
-      return this.#fetchAndSettle();
+      return this.#fetchAndSettle(true);
     });
   }
 
-  async #fetchAndSettle(): Promise<void> {
+  async #fetchAndSettle(refresh: boolean): Promise<void> {
     let outcome: Outcome<T>;
     try {
-      outcome = { ok: true, value: await this.#fetch() };
+      outcome = { ok: true, value: await this.#fetch(refresh) };
     } catch (error) {
       outcome = { ok: false, error: api.asCoreError(error) };
     }

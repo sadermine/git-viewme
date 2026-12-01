@@ -80,8 +80,9 @@ async fn list_issues(
     github: State<'_, GitHub>,
     repo: RepoRef,
     state: IssueState,
+    recheck: bool,
 ) -> Result<Vec<Issue>, CoreError> {
-    github.list_issues(&repo, state).await
+    github.list_issues(&repo, state, recheck).await
 }
 
 #[tauri::command]
