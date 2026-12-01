@@ -388,6 +388,17 @@ fn pull_requests_from_graphql_pages_shows_a_bot_author_as_rest_does() {
 }
 
 #[test]
+fn pull_requests_from_graphql_pages_shows_the_copilot_coding_agent_as_rest_does() {
+    let mut copilot = graphql_pull(402, "OPEN", false, "2026-11-09T05:06:00Z");
+    copilot["author"] = json!({ "login": "copilot-swe-agent", "__typename": "Bot" });
+    let page = graphql_page(&[copilot], None);
+
+    let pulls = pull_requests_from_graphql_pages([page.as_str()]).unwrap();
+
+    assert_eq!(pulls[0].author, "Copilot");
+}
+
+#[test]
 fn pull_requests_from_graphql_pages_orders_most_recently_updated_first_across_pages() {
     let first = graphql_page(
         &[
