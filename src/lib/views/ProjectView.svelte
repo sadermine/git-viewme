@@ -188,7 +188,9 @@
     class:related={near.has(card.item_id)}
     aria-busy={busy}
     draggable={targets.length > 0 && !busy}
-    tabindex="-1"
+    onpointerdown={() => {
+      if (readiness) selected = card.item_id;
+    }}
     onfocusin={() => {
       if (readiness) selected = card.item_id;
     }}
@@ -463,9 +465,6 @@
   .card:hover,
   .card:focus-within {
     border-color: var(--accent);
-  }
-  .card:focus {
-    outline: none;
   }
   .card.selected {
     background: var(--bg-selected);
