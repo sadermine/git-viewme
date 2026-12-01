@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
 
 use crate::{Issue, IssueState, PullRequest, PullRequestState};
@@ -97,6 +97,23 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
             }
         }
         changed
+    }
+
+    /// Drops each item of `state`'s list whose number is not in `numbers`, the numbers GitHub
+    /// lists in that state now, and touches no other list. Returns whether it dropped any. A drop
+    /// also drops the ETag, so the next change request answers in full and puts back an item the
+    /// numbers missed because it changed while they were read.
+    pub fn retain(&mut self, state: S, numbers: &HashSet<u32>) -> bool {
+        let Some(list) = self.lists.get_mut(&state) else {
+            return false;
+        };
+        let before = list.items.len();
+        list.items.retain(|number, _| numbers.contains(number));
+        let dropped = list.items.len() < before;
+        if dropped {
+            self.etag = None;
+        }
+        dropped
     }
 
     /// The GitHub time to ask for changes after. `None` until a list is fetched.

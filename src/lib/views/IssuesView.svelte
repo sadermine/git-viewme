@@ -21,7 +21,7 @@
   const issues = $derived.by(() => {
     const ref = { owner, name };
     const which = selected;
-    return new Load('issues', () => api.listIssues(ref, which));
+    return new Load('issues', (refresh) => api.listIssues(ref, which, refresh));
   });
   $effect.pre(() => track(() => [issues]));
 

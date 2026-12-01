@@ -80,8 +80,10 @@ export const projectBoard = (project: ProjectRef) => call<Board>('project_board'
 
 export const moveCard = (cardMove: CardMove) => call<void>('move_card', { cardMove });
 
-export const listIssues = (repo: RepoRef, state: IssueState) =>
-  call<Issue[]>('list_issues', { repo, state });
+/** With `recheck`, drops the cached issues GitHub no longer lists in `state`, such as deleted or
+ * transferred ones. It spends GraphQL points, so only a refresh the user asks for passes it. */
+export const listIssues = (repo: RepoRef, state: IssueState, recheck: boolean) =>
+  call<Issue[]>('list_issues', { repo, state, recheck });
 
 export const listPullRequests = (repo: RepoRef, state: PullRequestState) =>
   call<PullRequest[]>('list_pull_requests', { repo, state });
