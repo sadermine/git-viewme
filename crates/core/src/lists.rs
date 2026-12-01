@@ -73,6 +73,8 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
 
     /// Stores a full fetch of `state`. `since` is the GitHub time the fetch started at, and the
     /// earliest one held is kept, because asking for changes from too early only repeats some.
+    /// The ETag goes every time, so the next change request is answered in full: a change merged
+    /// while this fetch paged reached no list of `state`, and the ETag would answer it `304`.
     pub fn replace(&mut self, state: S, items: Vec<T>, since: String) {
         let items = items
             .into_iter()
@@ -81,8 +83,8 @@ impl<S: Copy + Eq + Hash, T: Listed> ListCache<S, T> {
         self.lists.insert(state, List { items });
         if self.since.as_ref().is_none_or(|held| since < *held) {
             self.since = Some(since);
-            self.etag = None;
         }
+        self.etag = None;
     }
 
     /// Merges changed items, each with its state now: it joins that state's list if that list is

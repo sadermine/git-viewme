@@ -59,8 +59,8 @@ impl GitHub {
         })
         .await?;
         let mut cache = cache.lock().await;
-        // Right after a full fetch this merges what was updated while it paged, and leaves the
-        // ETag that makes the first switch free.
+        // Right after a full fetch this merges what was updated while it paged, and stores the
+        // ETag that makes the next switch free.
         self.refresh_pull_requests(repo, &mut cache).await?;
         Ok(cache.list(state).unwrap_or_default())
     }

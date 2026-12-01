@@ -66,8 +66,8 @@ impl GitHub {
                 issue_numbers_from_graphql_pages(pages.bodies.iter().map(String::as_str))?;
             cache.retain(state, &numbers);
         }
-        // Right after a full fetch this merges what moved while it paged, and leaves the ETag
-        // that makes the first switch free.
+        // Right after a full fetch this merges what moved while it paged, and stores the ETag
+        // that makes the next switch free.
         self.merge_issue_changes(repo, &mut cache).await?;
         Ok(cache.list(state).unwrap_or_default())
     }
