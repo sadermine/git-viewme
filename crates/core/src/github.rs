@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use reqwest::header::HeaderMap;
 use reqwest::{RequestBuilder, Response, StatusCode, Url};
 use serde_json::{Value, json};
 
@@ -167,13 +168,13 @@ impl GitHub {
         if response.status() == StatusCode::NOT_MODIFIED {
             return Ok(None);
         }
-        let etag = header(&response, "etag")?;
-        let date = header(&response, "date")?
+        let etag = header(response.headers(), "etag")?;
+        let date = header(response.headers(), "date")?
             .ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
         let since = since_from_date(&date)?;
         let mut bodies = Vec::new();
         loop {
-            let next = match header(&response, "link")? {
+            let next = match header(response.headers(), "link")? {
                 Some(value) => next_link(&value)?,
                 None => None,
             };
@@ -209,25 +210,24 @@ impl GitHub {
         Ok(self.graphql_answer(query, variables).await?.0)
     }
 
-    /// Like `graphql`, with the response's `Date` header.
+    /// Like `graphql`, with the response's headers.
     async fn graphql_answer(
         &self,
         query: &str,
         variables: Value,
-    ) -> Result<(String, Option<String>), CoreError> {
+    ) -> Result<(String, HeaderMap), CoreError> {
         let request = self
             .http
             .post(format!("{API}/graphql"))
             .json(&json!({ "query": query, "variables": variables }));
         let response = self.send(request).await?;
-        let reset_at = response
-            .headers()
+        let headers = response.headers().clone();
+        let reset_at = headers
             .get("x-ratelimit-reset")
             .and_then(|value| value.to_str().ok()?.parse().ok());
-        let date = header(&response, "date")?;
         let body = response.text().await?;
         error_for_graphql(&body, reset_at, now())?;
-        Ok((body, date))
+        Ok((body, headers))
     }
 
     /// Fetches every page of a paged GraphQL connection. `page_info` points at the connection's
@@ -235,39 +235,59 @@ impl GitHub {
     pub(crate) async fn graphql_pages(
         &self,
         query: &str,
-        mut variables: Value,
+        variables: Value,
         page_info: &str,
     ) -> Result<Pages, CoreError> {
-        let mut bodies = Vec::new();
-        let mut since = String::new();
-        loop {
-            let (body, date) = self.graphql_answer(query, variables.clone()).await?;
-            if bodies.is_empty() {
-                let date = date.ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
-                since = since_from_date(&date)?;
-            }
-            let info: Value = serde_json::from_str(&body).map_err(|error| {
-                CoreError::other(format!("GitHub sent an unreadable response: {error}"))
-            })?;
-            let info = info.pointer(page_info).cloned().unwrap_or(Value::Null);
-            bodies.push(body);
-            match (info["hasNextPage"].as_bool(), info["endCursor"].as_str()) {
-                (Some(true), Some(cursor)) => variables["after"] = json!(cursor),
-                _ => {
-                    return Ok(Pages {
-                        bodies,
-                        etag: None,
-                        since,
-                    });
-                }
-            }
+        let (bodies, headers) = graphql_page_loop(variables, page_info, |variables| {
+            self.graphql_answer(query, variables)
+        })
+        .await?;
+        let date = header(&headers, "date")?
+            .ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
+        Ok(Pages {
+            bodies,
+            etag: None,
+            since: since_from_date(&date)?,
+        })
+    }
+}
+
+/// Fetches pages through `fetch` until the connection's `pageInfo`, at `page_info` inside each
+/// body, says there are no more, passing each page's `endCursor` on as `after`. Returns every
+/// body and the first page's headers.
+async fn graphql_page_loop<F, Fut>(
+    mut variables: Value,
+    page_info: &str,
+    mut fetch: F,
+) -> Result<(Vec<String>, HeaderMap), CoreError>
+where
+    F: FnMut(Value) -> Fut,
+    Fut: Future<Output = Result<(String, HeaderMap), CoreError>>,
+{
+    let mut bodies = Vec::new();
+    let mut first = None;
+    loop {
+        let (body, headers) = fetch(variables.clone()).await?;
+        if first.is_none() {
+            let date = header(&headers, "date")?
+                .ok_or_else(|| CoreError::other("GitHub sent no Date header"))?;
+            since_from_date(&date)?;
+            first = Some(headers);
+        }
+        let info: Value = serde_json::from_str(&body).map_err(|error| {
+            CoreError::other(format!("GitHub sent an unreadable response: {error}"))
+        })?;
+        let info = info.pointer(page_info).cloned().unwrap_or(Value::Null);
+        bodies.push(body);
+        match (info["hasNextPage"].as_bool(), info["endCursor"].as_str()) {
+            (Some(true), Some(cursor)) => variables["after"] = json!(cursor),
+            _ => return Ok((bodies, first.unwrap_or_default())),
         }
     }
 }
 
-fn header(response: &Response, name: &str) -> Result<Option<String>, CoreError> {
-    response
-        .headers()
+fn header(headers: &HeaderMap, name: &str) -> Result<Option<String>, CoreError> {
+    headers
         .get(name)
         .map(|value| {
             value
