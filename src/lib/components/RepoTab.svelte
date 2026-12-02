@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as api from '#lib/api.ts';
+  import { describeError } from '#lib/errors.ts';
   import { combine, type Refreshable } from '#lib/refresh.ts';
   import type { Repo } from '#lib/types.ts';
   import { VIEWS, type ViewId, type ViewProps } from '#lib/views.ts';
@@ -39,7 +40,8 @@
       {/each}
     </div>
     <span class="spacer"></span>
-    <RefreshControl {status} {refresh} title="Refresh this view (F5)" />
+    <!-- The failure is drawn at the tab's foot, under the view, so the header keeps one height. -->
+    <RefreshControl status={{ ...status, failure: null }} {refresh} title="Refresh this view (F5)" />
     {#if repo.default_branch}<span class="chip" title="Default branch">⎇ {repo.default_branch}</span>{/if}
     {#if project}
       <button class="project" title="Linked project: {project.title}" aria-label="Linked project: {project.title}" onclick={() => api.openExternal(project.url)}>
@@ -61,6 +63,10 @@
       </div>
     {/if}
   {/each}
+
+  {#if status.failure !== null}
+    <p class="refresh-failed" role="alert">Refresh failed. {describeError(status.failure.error, status.failure.what)}</p>
+  {/if}
 </div>
 
 <style>
@@ -138,5 +144,16 @@
     display: flex;
     min-height: 0;
     min-width: 0;
+  }
+  .refresh-failed {
+    flex: none;
+    margin: 0;
+    max-height: 7em;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    padding: 6px 12px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--danger);
   }
 </style>
