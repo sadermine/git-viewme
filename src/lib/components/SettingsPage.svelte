@@ -37,10 +37,14 @@
     { key: 'start_folded_readiness', label: 'Readiness' },
   ] as const;
 
-  /** Saves a lane-name field when it loses focus and its names differ from the saved ones. */
-  function commitLaneNames(key: (typeof FOLD_FIELDS)[number]['key'], raw: string) {
+  /**
+   * Saves a lane-name field when it loses focus and its names differ from the saved ones. The field is
+   * rewritten to the parsed names first, so it never keeps a blank line or a repeated name it does not save.
+   */
+  function commitLaneNames(key: (typeof FOLD_FIELDS)[number]['key'], textarea: HTMLTextAreaElement) {
     if (preferences === null) return;
-    const names = parseLaneNames(raw);
+    const names = parseLaneNames(textarea.value);
+    textarea.value = names.join('\n');
     const saved = preferences[key];
     if (names.length !== saved.length || names.some((name, index) => name !== saved[index])) void save({ [key]: names });
   }
@@ -123,7 +127,7 @@
             spellcheck="false"
             aria-describedby="folds-hint"
             value={preferences[field.key].join('\n')}
-            onblur={(event) => commitLaneNames(field.key, event.currentTarget.value)}
+            onblur={(event) => commitLaneNames(field.key, event.currentTarget)}
           ></textarea>
         </label>
       {/each}
