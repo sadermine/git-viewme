@@ -88,7 +88,7 @@
   <span>{repos.current.state.kind === 'ready' ? `${repos.current.state.value.length} repositories` : 'Loading repositories'}</span>
   <span>{workspace.openTabs.length} open</span>
   {#if signOutError}<span class="error" role="alert">{signOutError}</span>{/if}
-  <button class="foot-button settings" aria-pressed={workspace.settings === 'active'} onclick={() => workspace.openSettings()}>
+  <button class="foot-button settings" onclick={() => workspace.openSettings()}>
     <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
       <circle cx="8" cy="8" r="2.25" fill="none" stroke="currentColor" stroke-width="1.5" />
       <path

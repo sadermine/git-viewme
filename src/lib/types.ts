@@ -78,7 +78,7 @@ export type CardLayout = 'stacked' | 'title_left' | 'title_right';
  *  outside 1 to 1440. */
 export type Preferences = { card_layout: CardLayout; auto_refresh: boolean; auto_refresh_minutes: number };
 
-export type DevicePrompt ={ user_code: string; verification_uri: string; expires_in: number };
+export type DevicePrompt = { user_code: string; verification_uri: string; expires_in: number };
 
 export type CoreError =
   | { kind: 'unauthorized' }
