@@ -124,3 +124,42 @@ export function sections(board: Board, column: Column): Section[] {
         { name: 'Blocked', cards: held },
       ];
 }
+
+/** A card the Up next panel offers: whether it has the `high` label, and the cards on the board
+ *  it still blocks, in board order. */
+export type Pick = { card: Card; high: boolean; unblocks: Card[] };
+
+/** The cards in the section named `name` of every lane of kind `kind`, in board order. Taken from
+ *  `sections`, so the panel and the lanes cannot disagree about which cards are free. */
+function sectionCards(board: Board, kind: LaneKind, name: string): Card[] {
+  return board.columns
+    .filter((column) => laneKind(column) === kind)
+    .flatMap((column) => sections(board, column).find((section) => section.name === name)?.cards ?? []);
+}
+
+/** The cards of Ready's Can start section, ranked: `high` label first, then most cards unblocked.
+ *  The sort is stable, so a tie keeps Ready's order. */
+export function upNext(board: Board): Pick[] {
+  const waits = waitingOn(board);
+  return sectionCards(board, 'ready', 'Can start')
+    .map((card) => ({
+      card,
+      high: card.labels.some((label) => label.trim().toLowerCase() === 'high'),
+      unblocks: waits.get(card.item_id) ?? [],
+    }))
+    .sort((a, b) => Number(b.high) - Number(a.high) || b.unblocks.length - a.unblocks.length);
+}
+
+/** The one reason a pick is where it is, the first that applies in ranking order. */
+export function pickReason(pick: Pick): string {
+  if (pick.high) return 'high';
+  const count = pick.unblocks.length;
+  if (count === 0) return 'Top of Ready';
+  const names = pick.unblocks.map((each) => (each.number === null ? each.title : `#${each.number}`));
+  return `Unblocks ${count} ${count === 1 ? 'card' : 'cards'}: ${names.join(', ')}`;
+}
+
+/** The cards of Backlog's Unblocked section: nothing left blocks them, so they could be made Ready. */
+export function couldBeReady(board: Board): Card[] {
+  return sectionCards(board, 'backlog', 'Unblocked');
+}

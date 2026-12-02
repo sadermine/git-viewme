@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isFolded, moveTargets, placeCard, related, sections, unblocks, withPendingMoves } from '../src/lib/board.ts';
+import { couldBeReady, isFolded, moveTargets, pickReason, placeCard, related, sections, unblocks, upNext, withPendingMoves } from '../src/lib/board.ts';
 
 const card = (id) => ({
   item_id: id,
@@ -233,4 +233,85 @@ test('isFolded_two_lanes_with_one_name_fold_apart', () => {
   const flipped = new Set(['one']);
   assert.equal(isFolded(false, column('Todo', 'one'), flipped), true);
   assert.equal(isFolded(false, column('Todo', 'two'), flipped), false);
+});
+
+/** Sets the issue number and labels of the card with `id`. */
+function tag(value, id, number, ...labels) {
+  const found = value.columns.flatMap((each) => each.cards).find((each) => each.item_id === id);
+  found.number = number;
+  found.labels = labels;
+  return value;
+}
+
+const ids = (cards) => cards.map((each) => each.item_id);
+const picks = (value) => upNext(value).map((pick) => pick.card.item_id);
+
+test('upNext_lists_exactly_the_can_start_cards', () => {
+  const shown = blockedBy(board({ Backlog: ['b'], Ready: ['free', 'held'], 'In progress': ['p'] }), 'held', link(5, 'open', 'p'));
+  assert.deepEqual(picks(shown), ['free']);
+});
+
+test('upNext_ranks_high_first_then_most_unblocked_then_ready_order', () => {
+  const shown = board({ Backlog: ['x', 'y'], Ready: ['a', 'b', 'c'] });
+  tag(shown, 'x', 11);
+  tag(shown, 'y', 12);
+  tag(shown, 'c', 3, 'high');
+  blockedBy(shown, 'x', link(2, 'open', 'b'));
+  blockedBy(shown, 'y', link(2, 'open', 'b'));
+  const ranked = upNext(shown);
+  assert.deepEqual(
+    ranked.map((pick) => pick.card.item_id),
+    ['c', 'b', 'a'],
+  );
+  assert.deepEqual(ranked.map(pickReason), ['high', 'Unblocks 2 cards: #11, #12', 'Top of Ready']);
+});
+
+test('upNext_a_tie_on_unblocked_count_keeps_ready_order', () => {
+  for (const order of [
+    ['d', 'e'],
+    ['e', 'd'],
+  ]) {
+    const shown = board({ Backlog: ['x', 'y'], Ready: ['a', ...order] });
+    blockedBy(shown, 'x', link(4, 'open', 'd'));
+    blockedBy(shown, 'y', link(5, 'open', 'e'));
+    assert.deepEqual(picks(shown), [...order, 'a']);
+  }
+});
+
+// A Ready card is never in a Done lane, so only a closed link clears it as a blocker.
+test('upNext_counts_only_blockers_left', () => {
+  const closed = blockedBy(board({ Backlog: ['x'], Ready: ['a'] }), 'x', link(1, 'closed', 'a'));
+  assert.equal(pickReason(upNext(closed)[0]), 'Top of Ready');
+});
+
+test('pickReason_one_unblocked_card_is_singular', () => {
+  const shown = tag(blockedBy(board({ Backlog: ['x'], Ready: ['a'] }), 'x', link(1, 'open', 'a')), 'x', 92);
+  assert.equal(pickReason(upNext(shown)[0]), 'Unblocks 1 card: #92');
+});
+
+test('pickReason_a_card_with_no_number_is_named_by_its_title', () => {
+  const shown = blockedBy(board({ Backlog: ['draft'], Ready: ['a'] }), 'draft', link(1, 'open', 'a'));
+  assert.equal(pickReason(upNext(shown)[0]), 'Unblocks 1 card: draft');
+});
+
+test('upNext_matches_the_high_label_trimmed_in_any_case', () => {
+  const shown = board({ Ready: ['a', 'b', 'c'] });
+  tag(shown, 'b', 2, 'highlight');
+  tag(shown, 'c', 3, ' High ');
+  const ranked = upNext(shown);
+  assert.deepEqual(
+    ranked.map((pick) => pick.card.item_id),
+    ['c', 'a', 'b'],
+  );
+  assert.deepEqual(
+    ranked.map((pick) => pick.high),
+    [true, false, false],
+  );
+});
+
+test('couldBeReady_lists_backlog_cards_with_no_blocker_left_only', () => {
+  const shown = board({ Backlog: ['free', 'cleared', 'held'], Ready: ['r'], 'In progress': ['p'] });
+  blockedBy(shown, 'cleared', link(1, 'closed', 'p'));
+  blockedBy(shown, 'held', link(2, 'open', 'p'));
+  assert.deepEqual(ids(couldBeReady(shown)), ['free', 'cleared']);
 });
