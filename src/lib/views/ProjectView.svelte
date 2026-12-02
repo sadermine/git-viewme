@@ -1,8 +1,11 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import * as api from '#lib/api.ts';
   import {
     blockersLeft,
+    isFolded,
+    laneKey,
     laneKind,
     laneOf,
     moveTargets,
@@ -52,10 +55,14 @@
   ] as const;
   // Lasts while the tab is open, since RepoTab keeps a shown view mounted; not saved across restarts.
   let mode = $state<'lanes' | 'readiness'>('lanes');
-  /** Whether the Readiness view shows the Done lane in full rather than as a strip. Lasts while the view is mounted. */
-  let doneOpen = $state(false);
+  /** The lanes the user has folded or opened in each mode, by lane key, so switching modes keeps
+   *  each mode's own. Lasts while the view is mounted. */
+  const flipped = { lanes: new SvelteSet<string>(), readiness: new SvelteSet<string>() };
   /** The card whose links the Readiness view outlines. */
   let selected = $state<string | null>(null);
+  /** This view's root. Lookups start here, because another repository tab stays mounted while
+   *  hidden and can hold a control with the same lane key or card. */
+  let root = $state<HTMLElement | null>(null);
 
   function clearSelection(event: KeyboardEvent) {
     // A menu's Escape closes the menu only.
@@ -110,22 +117,39 @@
     }
   }
 
-  /** The card whose move gave the Done strip its focus, if any. */
+  /** Folds or opens a lane in the current mode, then focuses the lane's other control, so the
+   *  focus does not drop to the page with the button that was pressed. */
+  async function toggle(column: Column) {
+    const key = laneKey(column);
+    const set = flipped[mode];
+    if (set.has(key)) set.delete(key);
+    else set.add(key);
+    stripFocusFor = null;
+    await tick();
+    const selector = `[data-strip="${CSS.escape(key)}"], [data-fold="${CSS.escape(key)}"]`;
+    root?.querySelector<HTMLElement>(selector)?.focus();
+  }
+
+  /** The card whose move gave a strip its focus, if any. */
   let stripFocusFor: string | null = null;
 
   /** Focuses the card's Move to button or, when the card has no lane left to go to and so no
    *  button, its open button, unless the user has since focused something else. A card moved into
-   *  the Readiness view's Done strip is not on screen, so the strip's button takes the focus, and
+   *  a lane folded to a strip is not on screen, so that lane's strip button takes the focus, and
    *  gives it back to the card when a refused move puts the card back on screen. A strip the user
    *  focused is something else, so only the strip focus given for this card is taken back. */
   async function focusCard(itemId: string) {
     await tick();
     const active = document.activeElement;
     if (active !== null && active !== document.body && !(active.hasAttribute('data-strip') && stripFocusFor === itemId)) return;
-    const card = document.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`);
+    if (root === null) return;
+    const card = root.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`);
     if (card === null) {
+      const value = shown();
+      const lane = value === null ? undefined : laneOf(value, itemId);
+      if (lane === undefined) return;
       stripFocusFor = itemId;
-      document.querySelector<HTMLElement>('[data-strip]')?.focus();
+      root.querySelector<HTMLElement>(`[data-strip="${CSS.escape(laneKey(lane))}"]`)?.focus();
       return;
     }
     stripFocusFor = null;
@@ -194,6 +218,19 @@
 </script>
 
 <svelte:window onkeydown={clearSelection} />
+
+{#snippet chevron(folded: boolean)}
+  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+    <path
+      d={folded ? 'M6 4l4 4-4 4' : 'M4 6l4 4 4-4'}
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </svg>
+{/snippet}
 
 {#snippet cardView(
   value: Board,
@@ -312,7 +349,7 @@
 {:else}
   <LoadView load={board}>
     {#snippet children(value)}
-      <div class="project">
+      <div class="project" bind:this={root}>
         <div class="toolbar">
           {#if project !== null}<h2 class="project-title">{project.title}</h2>{/if}
           <div class="modes" role="group" aria-label="Board view">
@@ -349,21 +386,33 @@
           {@const chosen = selected === null ? undefined : laneOf(value, selected)?.cards.find((each) => each.item_id === selected)}
           {@const selectedName = chosen === undefined ? '' : chosen.number === null ? chosen.title : `#${chosen.number}`}
           <div class="board">
-            {#each value.columns as column (column.option_id ?? '')}
+            {#each value.columns as column (laneKey(column))}
               {@const targets = moveTargets(value, column)}
               {@const kind = laneKind(column)}
-              {#if readiness && kind === 'done' && !doneOpen}
+              {#if isFolded(readiness, column, flipped[mode])}
+                {@const inside = (ids: Set<string>) => column.cards.some((each) => ids.has(each.item_id))}
+                {@const blocker = readiness && inside(near.blockers)}
                 <section
                   class="column strip"
                   class:target={dropTarget === column}
-                  class:waiting={column.cards.some((each) => near.waiting.has(each.item_id) || each.item_id === selected)}
+                  class:blocker
+                  class:waiting={readiness &&
+                    !blocker &&
+                    column.cards.some((each) => near.waiting.has(each.item_id) || each.item_id === selected)}
                   aria-label={column.name}
                   ondragover={(event) => dragOver(event, column)}
                   ondragleave={(event) => dragLeave(event, column)}
                   ondrop={(event) => drop(event, value, column)}
                 >
-                  <button data-strip aria-expanded="false" title="Show {column.name}" onclick={() => (doneOpen = true)}>
-                    {column.name} · {column.cards.length}
+                  <button
+                    data-strip={laneKey(column)}
+                    aria-expanded="false"
+                    aria-label="Expand {column.name} · {column.cards.length}"
+                    title="Expand {column.name}"
+                    onclick={() => toggle(column)}
+                  >
+                    {@render chevron(true)}
+                    <span>{column.name} · {column.cards.length}</span>
                   </button>
                 </section>
               {:else}
@@ -377,11 +426,18 @@
                   ondrop={(event) => drop(event, value, column)}
                 >
                   <header>
+                    <button
+                      class="fold"
+                      data-fold={laneKey(column)}
+                      aria-expanded="true"
+                      aria-label="Collapse {column.name}"
+                      title="Collapse {column.name}"
+                      onclick={() => toggle(column)}
+                    >
+                      {@render chevron(false)}
+                    </button>
                     <span class="name">{column.name}</span>
                     <span class="count">{column.cards.length}</span>
-                    {#if readiness && kind === 'done'}
-                      <button class="collapse" aria-expanded="true" onclick={() => (doneOpen = false)}>Collapse</button>
-                    {/if}
                   </header>
                   <div class="cards">
                     {#if readiness}
@@ -635,31 +691,45 @@
   .strip {
     width: 36px;
   }
+  .strip.blocker {
+    outline: 2px solid var(--warn);
+    outline-offset: 1px;
+  }
   .strip.waiting {
     outline: 2px dashed var(--accent);
     outline-offset: 1px;
   }
+  /* The chevron sits above the sideways name; the name alone turns, so the chevron points right. */
   .strip button {
     flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
     padding: 10px 0;
     color: var(--text-muted);
     font-weight: 600;
+  }
+  .strip button span {
     writing-mode: vertical-rl;
   }
   .strip button:hover {
     color: var(--text);
     background: var(--bg-hover);
   }
-  .collapse {
-    padding: 0 6px;
-    border: 1px solid var(--border);
+  .fold {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin: -2px 0 -2px -4px;
+    padding: 0;
     border-radius: 4px;
     color: var(--text-muted);
-    background: var(--bg);
-    font-size: 12px;
-    font-weight: normal;
   }
-  .collapse:hover {
+  .fold:hover {
     color: var(--text);
     background: var(--bg-hover);
   }

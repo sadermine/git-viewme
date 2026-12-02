@@ -43,6 +43,20 @@ export function laneKind(column: Column): LaneKind | null {
   return LANE_KINDS.find((kind) => kind === name) ?? null;
 }
 
+/** The key a lane's fold state is kept under: its Status option ID, so two lanes with one name fold
+ *  apart, or '' for the app's own lane of items with no status. */
+export function laneKey(column: Column): string {
+  return column.option_id ?? '';
+}
+
+/** Whether a lane shows as a strip. In Readiness a Done lane starts folded and every other lane
+ *  open; in Lanes every lane starts open. A lane whose key is in `flipped`, the lanes the user has
+ *  toggled in this mode, is the opposite of how it starts. */
+export function isFolded(readiness: boolean, column: Column, flipped: ReadonlySet<string>): boolean {
+  const startsFolded = readiness && laneKind(column) === 'done';
+  return startsFolded !== flipped.has(laneKey(column));
+}
+
 /** The lane the card with `itemId` is in, or undefined when it is not on the board. */
 export function laneOf(board: Board, itemId: string): Column | undefined {
   return board.columns.find((column) => column.cards.some((card) => card.item_id === itemId));
