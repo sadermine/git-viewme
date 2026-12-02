@@ -1,27 +1,30 @@
 // The Graph view's layout, worked out from the board the interface already holds. Plain TypeScript
 // so `npm test` runs it. Every readiness answer comes from board.ts, so the Graph cannot disagree
 // with the Readiness view or the Up next panel. The layout reads the blocked-by links between cards
-// on the board alone, never a lane or an issue state, so a move or a closed blocker changes no
-// card's place.
-import { blockersLeft, couldBeReady, laneOf, upNext } from './board.ts';
+// among the cards it is given alone, never a lane or an issue state, so with Done cards shown a move
+// or a closed blocker changes no card's place. With them hidden, `analyze` leaves out every card in
+// a lane named Done, while readiness is still read from the whole board.
+import { blockersLeft, couldBeReady, laneKind, upNext } from './board.ts';
 import type { Board, Card, IssueLink } from './types';
 
 /** A blocked-by link whose blocker is another card on the board: `from` blocks `to`. */
 type Link = { from: string; to: string; link: IssueLink; card: Card };
 
-/** The links between cards on the board, one per pair, in board order of the waiting card, and the
+/** The cards the Graph shows, every card or every card outside a Done lane, and the links between
+ *  them, one per pair, in board order of the waiting card, and the
  *  strongly connected component of every card that has one. A component of more than one card is a
  *  cycle. A link from a card to itself is ignored. */
 type Links = { cards: Card[]; links: Link[]; component: Map<string, number>; members: Map<number, Card[]> };
 
-function analyze(board: Board): Links {
-  const cards = board.columns.flatMap((column) => column.cards);
+function analyze(board: Board, showDone: boolean): Links {
+  const cards = board.columns.filter((column) => showDone || laneKind(column) !== 'done').flatMap((column) => column.cards);
+  const shown = new Set(cards.map((card) => card.item_id));
   const links: Link[] = [];
   const seen = new Set<string>();
   for (const card of cards) {
     for (const link of card.blocked_by) {
       const from = link.item_id;
-      if (from === null || from === card.item_id || laneOf(board, from) === undefined) continue;
+      if (from === null || from === card.item_id || !shown.has(from)) continue;
       const pair = `${from}>${card.item_id}`;
       if (seen.has(pair)) continue;
       seen.add(pair);
@@ -90,16 +93,16 @@ function analyze(board: Board): Links {
 export type Placed = { card: Card; column: number; row: number };
 
 /** The Graph's layout: the cards with a blocked-by link, placed, and every other card, in board
- *  order. Every card on the board is in exactly one of the two. */
+ *  order. Every card shown is in exactly one of the two; a hidden Done card is in neither. */
 export type GraphLayout = { placed: Placed[]; loose: Card[] };
 
-/** Places every card that has a blocked-by link, or that another card on the board names as a
- *  blocker. A card's column is one more than the largest column among the cards that block it, and
- *  0 when nothing on the board blocks it; a cycle's cards share one column. Rows are given from the
+/** Places every card shown that has a blocked-by link, or that another card shown names as a
+ *  blocker. A card's column is one more than the largest column among the shown cards that block
+ *  it, and 0 when none does; a cycle's cards share one column. Rows are given from the
  *  last column back, each card at the free row nearest the mean row of the cards it blocks, so a
  *  chain sits on one row. */
-export function graphLayout(board: Board): GraphLayout {
-  const { cards, links, component, members } = analyze(board);
+export function graphLayout(board: Board, showDone: boolean): GraphLayout {
+  const { cards, links, component, members } = analyze(board, showDone);
   const blocker = new Set(links.map((each) => each.from));
   const isPlaced = (card: Card) => card.blocked_by.length > 0 || blocker.has(card.item_id);
   const order = new Map(cards.map((card, at) => [card.item_id, at]));
@@ -176,9 +179,10 @@ function nearestFree(used: ReadonlySet<number>, want: number): number {
  *  makes the card wait, as `blockersLeft` decides; `cycle` when both cards are in one cycle. */
 export type GraphEdge = { from: string; to: string; cleared: boolean; cycle: boolean };
 
-/** One edge per blocked-by link whose blocker is another card on the board, in board order. */
-export function graphEdges(board: Board): GraphEdge[] {
-  const { links, component } = analyze(board);
+/** One edge per blocked-by link between two cards shown, in board order. `cleared` reads the whole
+ *  board, hidden Done cards included. */
+export function graphEdges(board: Board, showDone: boolean): GraphEdge[] {
+  const { links, component } = analyze(board, showDone);
   const left = new Map<string, IssueLink[]>();
   return links.map(({ from, to, link, card }) => {
     if (!left.has(to)) left.set(to, blockersLeft(board, card));
@@ -186,15 +190,20 @@ export function graphEdges(board: Board): GraphEdge[] {
   });
 }
 
-/** For each card in a cycle, the other cards of that cycle, in board order. */
-export function graphCycles(board: Board): Map<string, Card[]> {
-  const { members } = analyze(board);
+/** For each card shown in a cycle of shown cards, the other cards of that cycle, in board order. */
+export function graphCycles(board: Board, showDone: boolean): Map<string, Card[]> {
+  const { members } = analyze(board, showDone);
   const cycles = new Map<string, Card[]>();
   for (const group of members.values()) {
     if (group.length < 2) continue;
     for (const card of group) cycles.set(card.item_id, group.filter((each) => each !== card));
   }
   return cycles;
+}
+
+/** The number of cards in every lane named Done, which the Graph hides until asked. */
+export function doneCount(board: Board): number {
+  return board.columns.filter((column) => laneKind(column) === 'done').reduce((sum, column) => sum + column.cards.length, 0);
 }
 
 /** A card the Graph marks: one that can start now, from Ready's Can start section, or a Backlog card

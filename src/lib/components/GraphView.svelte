@@ -2,13 +2,15 @@
   import type { Snippet } from 'svelte';
   import { blockersLeft, laneKind, laneOf } from '#lib/board.ts';
   import * as api from '#lib/api.ts';
-  import { arrowPath, graphCycles, graphEdges, graphLayout, graphMarks, type Rect } from '#lib/graph.ts';
+  import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, type Rect } from '#lib/graph.ts';
   import type { Board, Card, Column } from '#lib/types.ts';
 
   let {
     board,
     pending,
     looseShown = $bindable(),
+    doneShown,
+    onDoneToggle,
     control,
   }: {
     board: Board;
@@ -17,6 +19,11 @@
     /** Whether the list of cards with no blocked-by links is open. Kept by ProjectView, so a
      *  refresh does not reset it. */
     looseShown: boolean;
+    /** Whether the cards in lanes named Done are drawn. Kept by ProjectView, which also focuses the
+     *  toggle when a card moved to Done leaves the view. */
+    doneShown: boolean;
+    /** Turns `doneShown` over, through ProjectView. */
+    onDoneToggle: () => void;
     /** ProjectView's Move to control for a card, so every Graph move goes through its `move`. */
     control: Snippet<[Card]>;
   } = $props();
@@ -24,10 +31,11 @@
   // Marker IDs are document-wide, and another repository tab can show a Graph at the same time.
   const uid = $props.id();
 
-  const layout = $derived(graphLayout(board));
-  const edges = $derived(graphEdges(board));
+  const layout = $derived(graphLayout(board, doneShown));
+  const edges = $derived(graphEdges(board, doneShown));
   const marks = $derived(graphMarks(board));
-  const cycles = $derived(graphCycles(board));
+  const cycles = $derived(graphCycles(board, doneShown));
+  const done = $derived(doneCount(board));
   const width = $derived(layout.placed.reduce((most, each) => Math.max(most, each.column + 1), 0));
 
   /** The grid the linked cards sit in. The arrows are drawn in its coordinates, inside the same
@@ -133,25 +141,31 @@
 {/snippet}
 
 <div class="graph">
-  <ul class="legend" aria-label="Legend">
-    <li><span class="swatch start"></span>Can start now: in Ready, no blocker left</li>
-    <li><span class="swatch free"></span>Free to make Ready: in Backlog, no blocker left</li>
-    <li>
-      <svg width="36" height="10" aria-hidden="true"><path class="arrow" d="M2 5H34" /></svg>
-      Blocker to the card waiting on it
-    </li>
-    <li>
-      <svg width="36" height="10" aria-hidden="true"><path class="arrow cleared" d="M2 5H34" /></svg>
-      Cleared: the blocker is closed or in Done, or the waiting card is in Done
-    </li>
-    <li>
-      <svg width="36" height="10" aria-hidden="true"><path class="arrow cycle" d="M2 5H34" /></svg>
-      Cycle: the cards block each other
-    </li>
-  </ul>
+  <div class="bar">
+    <ul class="legend" aria-label="Legend">
+      <li><span class="swatch start"></span>Can start now: in Ready, no blocker left</li>
+      <li><span class="swatch free"></span>Free to make Ready: in Backlog, no blocker left</li>
+      <li>
+        <svg width="36" height="10" aria-hidden="true"><path class="arrow" d="M2 5H34" /></svg>
+        Blocker to the card waiting on it
+      </li>
+      <li>
+        <svg width="36" height="10" aria-hidden="true"><path class="arrow cleared" d="M2 5H34" /></svg>
+        Cleared: the blocker is closed or in Done, or the waiting card is in Done
+      </li>
+      <li>
+        <svg width="36" height="10" aria-hidden="true"><path class="arrow cycle" d="M2 5H34" /></svg>
+        Cycle: the cards block each other
+      </li>
+    </ul>
+    <!-- Drawn at 0 too, so it keeps its place and can always take focus from a card moved to Done. -->
+    <button class="done-toggle" data-done-toggle aria-pressed={doneShown} onclick={onDoneToggle}>Show Done ({done})</button>
+  </div>
   <div class="scroll">
     {#if layout.placed.length === 0}
-      <p class="empty">No card on this board has a blocked-by link.</p>
+      <p class="empty">
+        {doneShown ? 'No card on this board has a blocked-by link.' : 'No card shown has a blocked-by link while Done cards are hidden.'}
+      </p>
     {:else}
       <div class="grid" bind:this={grid} style:grid-template-columns="repeat({width}, 260px)">
         <svg class="arrows" width={size.width} height={size.height} aria-hidden="true">
@@ -207,14 +221,21 @@
     min-width: 0;
     min-height: 0;
   }
-  .legend {
+  .bar {
     flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px 20px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .legend {
+    flex: 1;
     display: flex;
     flex-wrap: wrap;
     gap: 6px 20px;
     margin: 0;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--border);
+    padding: 0;
     list-style: none;
     color: var(--text-muted);
     font-size: 12px;
@@ -223,6 +244,22 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  /* Styled as the Up next toggle in ProjectView. */
+  .done-toggle {
+    flex: none;
+    padding: 2px 12px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .done-toggle:hover {
+    background: var(--bg-hover);
+  }
+  .done-toggle[aria-pressed='true'] {
+    background: var(--bg-selected);
+    color: var(--text);
   }
   .swatch {
     width: 22px;
