@@ -138,7 +138,7 @@
     </li>
     <li>
       <svg width="36" height="10" aria-hidden="true"><path class="arrow cleared" d="M2 5H34" /></svg>
-      Cleared blocker: closed, or in Done
+      Cleared: the blocker is closed or in Done, or the waiting card is in Done
     </li>
   </ul>
 </div>
