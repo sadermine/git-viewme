@@ -40,20 +40,25 @@
       {/each}
     </div>
     <span class="spacer"></span>
-    <!-- The failure is drawn at the tab's foot, under the view, so the header keeps one height. -->
-    <RefreshControl status={{ ...status, failure: null }} {refresh} title="Refresh this view (F5)" />
-    {#if repo.default_branch}<span class="chip" title="Default branch">⎇ {repo.default_branch}</span>{/if}
-    {#if project}
-      <button class="project" title="Linked project: {project.title}" aria-label="Linked project: {project.title}" onclick={() => api.openExternal(project.url)}>
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
-          <path d="M6 2.5v11M10 2.5v11" fill="none" stroke="currentColor" stroke-width="1.5" />
-        </svg>
+    <div class="meta">
+      <!-- The control never shrinks, so its time stays on the button's line and the bar keeps one height. -->
+      <div class="refresh-slot">
+        <!-- The failure is drawn at the tab's foot, under the view, so the header keeps one height. -->
+        <RefreshControl status={{ ...status, failure: null }} {refresh} title="Refresh this view (F5)" />
+      </div>
+      {#if repo.default_branch}<span class="chip" title="Default branch">⎇ {repo.default_branch}</span>{/if}
+      {#if project}
+        <button class="project" title="Linked project: {project.title}" aria-label="Linked project: {project.title}" onclick={() => api.openExternal(project.url)}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M6 2.5v11M10 2.5v11" fill="none" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+        </button>
+      {/if}
+      <button class="url link" title="Open {repo.html_url} in the browser" onclick={() => api.openExternal(repo.html_url)}>
+        {displayUrl(repo)} ↗
       </button>
-    {/if}
-    <button class="url link" title="Open {repo.html_url} in the browser" onclick={() => api.openExternal(repo.html_url)}>
-      {displayUrl(repo)} ↗
-    </button>
+    </div>
   </header>
 
   {#each VIEWS as view (view.id)}
@@ -71,6 +76,7 @@
 
 <style>
   .repo-tab {
+    container-type: inline-size;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -109,6 +115,17 @@
   .spacer {
     margin-left: auto;
   }
+  .meta {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .refresh-slot {
+    display: flex;
+    flex: none;
+  }
   .chip {
     flex: 0 1 auto;
     min-width: 3em;
@@ -138,6 +155,21 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 600;
+  }
+  /* At this width and below, the group takes its own line: the smallest parts need 654px on one.
+     The tab's width alone decides, so the bar's height never depends on the label. */
+  @container (max-width: 700px) {
+    .repobar {
+      flex-wrap: wrap;
+      row-gap: 6px;
+    }
+    .spacer {
+      display: none;
+    }
+    .meta {
+      flex-basis: 100%;
+      justify-content: flex-end;
+    }
   }
   .view {
     flex: 1;
