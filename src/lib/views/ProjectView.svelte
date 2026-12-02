@@ -60,6 +60,9 @@
   const flipped = { lanes: new SvelteSet<string>(), readiness: new SvelteSet<string>() };
   /** The card whose links the Readiness view outlines. */
   let selected = $state<string | null>(null);
+  /** This view's root. Lookups start here, because another repository tab stays mounted while
+   *  hidden and can hold a control with the same lane key or card. */
+  let root = $state<HTMLElement | null>(null);
 
   function clearSelection(event: KeyboardEvent) {
     // A menu's Escape closes the menu only.
@@ -124,7 +127,7 @@
     stripFocusFor = null;
     await tick();
     const selector = `[data-strip="${CSS.escape(key)}"], [data-fold="${CSS.escape(key)}"]`;
-    document.querySelector<HTMLElement>(selector)?.focus();
+    root?.querySelector<HTMLElement>(selector)?.focus();
   }
 
   /** The card whose move gave a strip its focus, if any. */
@@ -139,13 +142,14 @@
     await tick();
     const active = document.activeElement;
     if (active !== null && active !== document.body && !(active.hasAttribute('data-strip') && stripFocusFor === itemId)) return;
-    const card = document.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`);
+    if (root === null) return;
+    const card = root.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`);
     if (card === null) {
       const value = shown();
       const lane = value === null ? undefined : laneOf(value, itemId);
       if (lane === undefined) return;
       stripFocusFor = itemId;
-      document.querySelector<HTMLElement>(`[data-strip="${CSS.escape(laneKey(lane))}"]`)?.focus();
+      root.querySelector<HTMLElement>(`[data-strip="${CSS.escape(laneKey(lane))}"]`)?.focus();
       return;
     }
     stripFocusFor = null;
@@ -345,7 +349,7 @@
 {:else}
   <LoadView load={board}>
     {#snippet children(value)}
-      <div class="project">
+      <div class="project" bind:this={root}>
         <div class="toolbar">
           {#if project !== null}<h2 class="project-title">{project.title}</h2>{/if}
           <div class="modes" role="group" aria-label="Board view">
