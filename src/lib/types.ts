@@ -75,8 +75,15 @@ export type PullRequest = {
 export type CardLayout = 'stacked' | 'title_left' | 'title_right';
 
 /** The Settings page's choices, saved in settings.json. Core refuses `auto_refresh_minutes`
- *  outside 1 to 1440. */
-export type Preferences = { card_layout: CardLayout; auto_refresh: boolean; auto_refresh_minutes: number };
+ *  outside 1 to 1440. `start_folded_lanes` and `start_folded_readiness` name the lanes that start
+ *  folded in each Project view mode. */
+export type Preferences = {
+  card_layout: CardLayout;
+  auto_refresh: boolean;
+  auto_refresh_minutes: number;
+  start_folded_lanes: string[];
+  start_folded_readiness: string[];
+};
 
 export type DevicePrompt = { user_code: string; verification_uri: string; expires_in: number };
 

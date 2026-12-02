@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { couldBeReady, isFolded, moveTargets, pickReason, placeCard, related, sections, unblocks, upNext, withPendingMoves } from '../src/lib/board.ts';
+import {
+  BUILT_IN_TEMPLATE,
+  couldBeReady,
+  isFolded,
+  moveTargets,
+  pickReason,
+  placeCard,
+  related,
+  sections,
+  seedFolds,
+  startsFolded,
+  toggleFold,
+  unblocks,
+  upNext,
+  withPendingMoves,
+} from '../src/lib/board.ts';
 
 const card = (id) => ({
   item_id: id,
@@ -208,31 +223,126 @@ test('moving the blocker to Done on the board on screen lets the waiting card st
 
 const column = (name, option_id) => ({ name, option_id, cards: [] });
 
-test('isFolded_in_lanes_every_lane_starts_open', () => {
-  const none = new Set();
+const DEFAULT_TEMPLATE = { lanes: [], readiness: ['Done'] };
+
+/** A session's folds for project P, seeded from `template`. */
+function seeded(template = DEFAULT_TEMPLATE) {
+  const store = new Map();
+  seedFolds(store, 'P', template);
+  return store;
+}
+
+test('isFolded_default_template_folds_nothing_in_lanes_and_only_done_in_readiness', () => {
+  const folds = seeded().get('P');
   for (const each of [column('Backlog', 'b'), column('Done', 'd'), column('No status', null)]) {
-    assert.equal(isFolded(false, each, none), false, each.name);
+    assert.equal(isFolded(folds, 'lanes', each), false, each.name);
+  }
+  assert.equal(isFolded(folds, 'readiness', column(' dOnE ', 'd')), true);
+  for (const each of [column('Backlog', 'b'), column('Ready', 'r'), column('No status', null)]) {
+    assert.equal(isFolded(folds, 'readiness', each), false, each.name);
   }
 });
 
-test('isFolded_in_readiness_only_a_done_lane_starts_folded', () => {
-  const none = new Set();
-  assert.equal(isFolded(true, column(' dOnE ', 'd'), none), true);
-  for (const each of [column('Backlog', 'b'), column('Ready', 'r'), column('Done', null)]) {
-    assert.equal(isFolded(true, each, none), false, each.name);
+test('isFolded_with_no_entry_uses_the_built_in_template', () => {
+  assert.deepEqual(BUILT_IN_TEMPLATE, DEFAULT_TEMPLATE);
+  assert.equal(isFolded(undefined, 'readiness', column('Done', 'd')), true);
+  assert.equal(isFolded(undefined, 'lanes', column('Done', 'd')), false);
+});
+
+test('startsFolded_backlog_matches_trimmed_and_in_any_case_and_no_other_lane', () => {
+  assert.equal(startsFolded(['Backlog'], column('Backlog', 'b')), true);
+  assert.equal(startsFolded(['Backlog'], column(' backlog ', 'b')), true);
+  assert.equal(startsFolded([' BACKLOG '], column('Backlog', 'b')), true);
+  for (const each of [column('Backlog 2', 'x'), column('Ready', 'r'), column('Done', 'd'), column('No status', null)]) {
+    assert.equal(startsFolded(['Backlog'], each), false, each.name);
   }
+});
+
+test('isFolded_template_entry_for_a_lane_absent_from_the_board_folds_nothing', () => {
+  const folds = seeded({ lanes: ['Backlog'], readiness: ['Backlog'] }).get('P');
+  for (const each of [column('Todo', 't'), column('In progress', 'i'), column('Done', 'd'), column('No status', null)]) {
+    assert.equal(isFolded(folds, 'lanes', each), false, each.name);
+    assert.equal(isFolded(folds, 'readiness', each), false, each.name);
+  }
+});
+
+test('isFolded_no_status_template_folds_the_apps_own_lane', () => {
+  const folds = seeded({ lanes: ['No status'], readiness: [] }).get('P');
+  assert.equal(isFolded(folds, 'lanes', column('No status', null)), true);
+  assert.equal(isFolded(folds, 'lanes', column('Todo', 't')), false);
+});
+
+test('isFolded_no_status_template_folds_an_option_named_no_status_and_not_the_apps_renamed_lane', () => {
+  const folds = seeded({ lanes: ['No status'], readiness: [] }).get('P');
+  assert.equal(isFolded(folds, 'lanes', column('No status', 'ns')), true);
+  assert.equal(isFolded(folds, 'lanes', column('Status not set', null)), false);
 });
 
 test('isFolded_a_toggled_lane_is_the_opposite_of_how_it_starts', () => {
-  assert.equal(isFolded(false, column('Backlog', 'b'), new Set(['b'])), true);
-  assert.equal(isFolded(true, column('Done', 'd'), new Set(['d'])), false);
-  assert.equal(isFolded(false, column('No status', null), new Set([''])), true);
+  const store = seeded();
+  toggleFold(store, 'P', 'lanes', 'b');
+  toggleFold(store, 'P', 'readiness', 'd');
+  toggleFold(store, 'P', 'lanes', '');
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Backlog', 'b')), true);
+  assert.equal(isFolded(store.get('P'), 'readiness', column('Done', 'd')), false);
+  assert.equal(isFolded(store.get('P'), 'lanes', column('No status', null)), true);
+  toggleFold(store, 'P', 'lanes', 'b');
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Backlog', 'b')), false);
 });
 
-test('isFolded_two_lanes_with_one_name_fold_apart', () => {
-  const flipped = new Set(['one']);
-  assert.equal(isFolded(false, column('Todo', 'one'), flipped), true);
-  assert.equal(isFolded(false, column('Todo', 'two'), flipped), false);
+test('isFolded_two_lanes_with_one_name_both_start_folded_and_toggle_apart', () => {
+  const store = seeded({ lanes: ['Todo'], readiness: [] });
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Todo', 'one')), true);
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Todo', 'two')), true);
+  toggleFold(store, 'P', 'lanes', 'one');
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Todo', 'one')), false);
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Todo', 'two')), true);
+});
+
+test('seedFolds_on_a_key_already_seeded_keeps_the_entry_and_its_toggles', () => {
+  const store = seeded({ lanes: ['Backlog'], readiness: ['Done'] });
+  toggleFold(store, 'P', 'lanes', 'b');
+  const before = store.get('P');
+
+  seedFolds(store, 'P', { lanes: ['Todo'], readiness: [] });
+
+  assert.equal(store.get('P'), before);
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Backlog', 'b')), false);
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Todo', 't')), false);
+  assert.equal(isFolded(store.get('P'), 'readiness', column('Done', 'd')), true);
+});
+
+test('seedFolds_on_a_fresh_map_starts_from_the_template_again', () => {
+  const first = seeded({ lanes: ['Backlog'], readiness: [] });
+  toggleFold(first, 'P', 'lanes', 'b');
+
+  const second = seeded({ lanes: ['Backlog'], readiness: [] });
+
+  assert.equal(isFolded(second.get('P'), 'lanes', column('Backlog', 'b')), true);
+});
+
+test('seedFolds_keeps_a_copy_so_a_later_template_change_does_not_refold', () => {
+  const template = { lanes: ['Backlog'], readiness: [] };
+  const store = seeded(template);
+  template.lanes.push('Todo');
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Todo', 't')), false);
+});
+
+test('toggleFold_in_one_mode_leaves_the_other_modes_folds', () => {
+  const store = seeded();
+  toggleFold(store, 'P', 'lanes', 'd');
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Done', 'd')), true);
+  assert.equal(isFolded(store.get('P'), 'readiness', column('Done', 'd')), true);
+  toggleFold(store, 'P', 'readiness', 'd');
+  assert.equal(isFolded(store.get('P'), 'lanes', column('Done', 'd')), true);
+  assert.equal(isFolded(store.get('P'), 'readiness', column('Done', 'd')), false);
+});
+
+test('isFolded_lane_added_to_the_board_after_seeding_follows_the_kept_template', () => {
+  const store = seeded({ lanes: ['No status'], readiness: [] });
+  // Seeded from a board with no lane of items with no status; that lane shows only once an item
+  // loses its status.
+  assert.equal(isFolded(store.get('P'), 'lanes', column('No status', null)), true);
 });
 
 /** Sets the issue number and labels of the card with `id`. */

@@ -49,12 +49,56 @@ export function laneKey(column: Column): string {
   return column.option_id ?? '';
 }
 
-/** Whether a lane shows as a strip. In Readiness a Done lane starts folded and every other lane
- *  open; in Lanes every lane starts open. A lane whose key is in `flipped`, the lanes the user has
- *  toggled in this mode, is the opposite of how it starts. */
-export function isFolded(readiness: boolean, column: Column, flipped: ReadonlySet<string>): boolean {
-  const startsFolded = readiness && laneKind(column) === 'done';
-  return startsFolded !== flipped.has(laneKey(column));
+/** A Project view mode that folds lanes. The Graph folds none. */
+export type FoldMode = 'lanes' | 'readiness';
+
+/** For each mode, the names of the lanes that start folded, from the Settings page. */
+export type FoldTemplate = { readonly lanes: readonly string[]; readonly readiness: readonly string[] };
+
+/** A project's folds for the session: the template as it was when the board was first shown, and
+ *  for each mode the lanes the user has toggled since, by lane key. */
+export type Folds = { readonly starts: FoldTemplate; readonly flipped: { readonly [mode in FoldMode]: ReadonlySet<string> } };
+
+/** The template used when the settings cannot be read, and the one core saves by default: Readiness
+ *  folds Done, Lanes folds nothing. */
+export const BUILT_IN_TEMPLATE: FoldTemplate = { lanes: [], readiness: ['Done'] };
+
+const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Whether a lane starts folded under `names`: its name on screen, trimmed and in any case, is one
+ *  of them. The app's own lane of items with no status matches by the name it shows too. */
+export function startsFolded(names: readonly string[], column: Column): boolean {
+  return names.some((name) => sameName(name, column.name));
+}
+
+/** Whether a lane shows as a strip: as the kept template starts it, or the opposite when the user
+ *  has toggled it in this mode. With no entry, as the built-in template starts it. */
+export function isFolded(folds: Folds | undefined, mode: FoldMode, column: Column): boolean {
+  const starts = folds?.starts ?? BUILT_IN_TEMPLATE;
+  return startsFolded(starts[mode], column) !== (folds?.flipped[mode].has(laneKey(column)) ?? false);
+}
+
+/** Keeps `template` for the project the first time its board is shown. An entry is never replaced,
+ *  so the session's folds rule, and a later template change reaches only boards first shown after
+ *  it. */
+export function seedFolds(store: Map<string, Folds>, projectKey: string, template: FoldTemplate): void {
+  if (store.has(projectKey)) return;
+  store.set(projectKey, {
+    starts: { lanes: [...template.lanes], readiness: [...template.readiness] },
+    flipped: { lanes: new Set(), readiness: new Set() },
+  });
+}
+
+/** Folds or opens a lane in one mode, storing a new entry so a reactive map sees the change. */
+export function toggleFold(store: Map<string, Folds>, projectKey: string, mode: FoldMode, key: string): void {
+  const folds = store.get(projectKey) ?? {
+    starts: BUILT_IN_TEMPLATE,
+    flipped: { lanes: new Set<string>(), readiness: new Set<string>() },
+  };
+  const set = new Set(folds.flipped[mode]);
+  if (set.has(key)) set.delete(key);
+  else set.add(key);
+  store.set(projectKey, { ...folds, flipped: { ...folds.flipped, [mode]: set } });
 }
 
 /** The lane the card with `itemId` is in, or undefined when it is not on the board. */

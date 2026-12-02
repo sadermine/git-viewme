@@ -1,7 +1,7 @@
 <script lang="ts">
   import { describeError } from '#lib/errors.ts';
   import { settings } from '#lib/settings.svelte.ts';
-  import { parseMinutes } from '#lib/settings.ts';
+  import { parseLaneNames, parseMinutes } from '#lib/settings.ts';
   import type { CardLayout, CoreError, Preferences } from '#lib/types.ts';
 
   const LAYOUTS: { id: CardLayout; label: string; detail: string }[] = [
@@ -30,6 +30,19 @@
     }
     minutesError = null;
     if (parsed.minutes !== preferences.auto_refresh_minutes) void save({ auto_refresh_minutes: parsed.minutes });
+  }
+
+  const FOLD_FIELDS = [
+    { key: 'start_folded_lanes', label: 'Lanes' },
+    { key: 'start_folded_readiness', label: 'Readiness' },
+  ] as const;
+
+  /** Saves a lane-name field when it loses focus and its names differ from the saved ones. */
+  function commitLaneNames(key: (typeof FOLD_FIELDS)[number]['key'], raw: string) {
+    if (preferences === null) return;
+    const names = parseLaneNames(raw);
+    const saved = preferences[key];
+    if (names.length !== saved.length || names.some((name, index) => name !== saved[index])) void save({ [key]: names });
   }
 
   function minutesKey(event: KeyboardEvent) {
@@ -94,6 +107,26 @@
       </label>
       <p id="minutes-hint" class="muted">From 1 to 1440, counted from the view's last finished refresh.</p>
       {#if minutesError !== null}<p class="error" role="alert">{minutesError}</p>{/if}
+    </fieldset>
+
+    <fieldset>
+      <legend>Lanes that start folded</legend>
+      <p id="folds-hint" class="muted">
+        One lane name per line, for each mode of the Project view. A name matches a lane trimmed and in any case. A change applies to
+        boards first opened after it; a board already opened keeps its folds until you sign out or quit.
+      </p>
+      {#each FOLD_FIELDS as field (field.key)}
+        <label class="names">
+          <span>{field.label}</span>
+          <textarea
+            rows="3"
+            spellcheck="false"
+            aria-describedby="folds-hint"
+            value={preferences[field.key].join('\n')}
+            onblur={(event) => commitLaneNames(field.key, event.currentTarget.value)}
+          ></textarea>
+        </label>
+      {/each}
     </fieldset>
 
     {#if saveError !== null}
@@ -161,6 +194,21 @@
     color: var(--text);
     background: var(--bg);
     font: inherit;
+  }
+  .names {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .names textarea {
+    max-width: 320px;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    background: var(--bg);
+    font: inherit;
+    resize: vertical;
   }
   .minutes input[aria-invalid='true'] {
     border-color: var(--danger);

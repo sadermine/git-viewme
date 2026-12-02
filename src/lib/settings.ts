@@ -17,6 +17,18 @@ export function parseMinutes(raw: string): ParsedMinutes {
   return minutes >= MIN_MINUTES && minutes <= MAX_MINUTES ? { ok: true, minutes } : refused;
 }
 
+/** Reads a lane-name field: one name per line, trimmed, with empty lines and a repeat of a name in
+ *  any case dropped. One per line rather than comma separated, because a lane name can hold a
+ *  comma. */
+export function parseLaneNames(raw: string): string[] {
+  const names: string[] = [];
+  for (const line of raw.split('\n')) {
+    const name = line.trim();
+    if (name !== '' && !names.some((each) => each.toLowerCase() === name.toLowerCase())) names.push(name);
+  }
+  return names;
+}
+
 /** The automatic refresh interval in milliseconds, or `null` when it is off or the settings have
  *  not loaded, so nothing refreshes on its own until they have. */
 export function refreshAfter(preferences: Preferences | null): number | null {
