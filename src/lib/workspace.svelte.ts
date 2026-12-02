@@ -8,10 +8,17 @@ export type RepoTabState = { view: ViewId; selectedPath: string | null };
  *  is moved again. */
 export type MoveRefusal = { itemId: string; title: string; error: CoreError };
 
+/** The Settings tab: not in the strip, in it behind a repository tab, or on screen. One state
+ *  rather than an entry in `openTabs`, so there can never be two. */
+export type SettingsTab = 'closed' | 'open' | 'active';
+
 /** The open repository tabs. One lives for each signed-in session and is dropped on sign-out. */
 export class Workspace {
   openTabs = $state<RepoRef[]>([]);
+  /** The repository tab last on screen. It stays set while Settings is on screen, so closing
+   *  Settings goes back to it. */
   activeTab = $state<RepoRef | null>(null);
+  settings = $state<SettingsTab>('closed');
   /** Keyed by "owner/name". */
   tabState = new SvelteMap<string, RepoTabState>();
   /** The refused moves on each project, one per card, keyed by "owner/number". It lives here rather than in
@@ -19,8 +26,18 @@ export class Workspace {
    *  opens again, and it is dropped with the workspace at sign-out. */
   refusals = new SvelteMap<string, MoveRefusal[]>();
 
+  /** False for every repository while Settings is on screen, so each of their tabs is hidden and
+   *  none refreshes on its own or takes F5. */
   isActive(ref: RepoRef): boolean {
-    return this.activeTab !== null && repoKey(this.activeTab) === repoKey(ref);
+    return this.settings !== 'active' && this.activeTab !== null && repoKey(this.activeTab) === repoKey(ref);
+  }
+
+  openSettings(): void {
+    this.settings = 'active';
+  }
+
+  closeSettings(): void {
+    this.settings = 'closed';
   }
 
   isOpen(ref: RepoRef): boolean {
@@ -33,6 +50,7 @@ export class Workspace {
       this.tabState.set(repoKey(ref), { view: 'files', selectedPath: null });
     }
     this.activeTab = ref;
+    if (this.settings === 'active') this.settings = 'open';
   }
 
   close(ref: RepoRef): void {
@@ -44,6 +62,8 @@ export class Workspace {
     if (this.activeTab !== null && repoKey(this.activeTab) === key) {
       this.activeTab = this.openTabs[Math.min(index, this.openTabs.length - 1)] ?? null;
     }
+    // With the last repository tab gone, Settings is the only tab left, so it comes on screen.
+    if (this.activeTab === null && this.settings === 'open') this.settings = 'active';
   }
 
   update(ref: RepoRef, change: Partial<RepoTabState>): void {

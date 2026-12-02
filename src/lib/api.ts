@@ -9,6 +9,7 @@ import type {
   FileContent,
   Issue,
   IssueState,
+  Preferences,
   ProjectRef,
   PullRequest,
   PullRequestState,
@@ -59,6 +60,12 @@ export const clientId = () => call<string | null>('client_id');
 
 /** Validates and saves the client ID, and resolves to it as saved (trimmed). */
 export const saveClientId = (clientId: string) => call<string>('save_client_id', { clientId });
+
+/** The saved Settings page choices, with the default for each one never saved. */
+export const preferences = () => call<Preferences>('preferences');
+
+/** Saves every choice, keeping the client ID, and resolves to them as saved. */
+export const savePreferences = (preferences: Preferences) => call<Preferences>('save_preferences', { preferences });
 
 export function signIn(onPrompt: (prompt: DevicePrompt) => void): Promise<void> {
   const channel = new Channel<DevicePrompt>();

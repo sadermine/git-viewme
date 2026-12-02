@@ -1,0 +1,43 @@
+// Pure rules of the Settings page. Like refresh.ts, it imports types only, so `npm test` runs it
+// under Node directly.
+import type { CardLayout, Preferences } from './types';
+
+/** The interval's bounds, as `RefreshMinutes` in crates/core/src/settings.rs enforces them. */
+export const MIN_MINUTES = 1;
+export const MAX_MINUTES = 1440;
+
+export type ParsedMinutes = { ok: true; minutes: number } | { ok: false; message: string };
+
+/** Reads the interval field: a whole number of minutes from 1 to 1440. */
+export function parseMinutes(raw: string): ParsedMinutes {
+  const text = raw.trim();
+  const refused = { ok: false, message: `Enter a whole number of minutes from ${MIN_MINUTES} to ${MAX_MINUTES}.` } as const;
+  if (!/^\d+$/.test(text)) return refused;
+  const minutes = Number(text);
+  return minutes >= MIN_MINUTES && minutes <= MAX_MINUTES ? { ok: true, minutes } : refused;
+}
+
+/** The automatic refresh interval in milliseconds, or `null` when it is off or the settings have
+ *  not loaded, so nothing refreshes on its own until they have. */
+export function refreshAfter(preferences: Preferences | null): number | null {
+  if (preferences === null || !preferences.auto_refresh) return null;
+  return preferences.auto_refresh_minutes * 60_000;
+}
+
+/** A part of a lane card: `open` is the button that opens the card on GitHub, `move` its Move to
+ *  control, and `labels` its labels when they sit outside `open`. */
+export type CardPart = 'open' | 'move' | 'labels';
+
+/** A card's columns, left to right, each listing its parts top to bottom. The card renders them in
+ *  this order, so the keyboard order is the order on screen; nothing reorders them with CSS. A
+ *  stacked card has one column, and its labels are inside `open`. */
+export function cardColumns(layout: CardLayout): CardPart[][] {
+  switch (layout) {
+    case 'stacked':
+      return [['open', 'move']];
+    case 'title_left':
+      return [['open'], ['move', 'labels']];
+    case 'title_right':
+      return [['move', 'labels'], ['open']];
+  }
+}

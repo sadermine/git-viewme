@@ -23,7 +23,10 @@ pub use issues::{issue_changes_from_pages, issue_numbers_from_graphql_pages, iss
 pub use lists::{IssueCache, ListCache, Listed, PullRequestCache};
 pub use pulls::{pull_request_changes_from_pages, pull_requests_from_graphql_pages};
 pub use repos::repos_from_pages;
-pub use settings::{ClientId, client_id, save_client_id};
+pub use settings::{
+    CardLayout, ClientId, Preferences, RefreshMinutes, client_id, preferences,
+    preferences_from_json, save_client_id, save_preferences,
+};
 pub use token::{delete_token, is_signed_in};
 
 use serde::{Deserialize, Serialize};

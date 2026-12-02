@@ -7,11 +7,14 @@
   import LoadView from './LoadView.svelte';
   import Notice from './Notice.svelte';
   import RefreshControl from './RefreshControl.svelte';
+  import { settings } from '#lib/settings.svelte.ts';
   import RepoTab from './RepoTab.svelte';
+  import SettingsPage from './SettingsPage.svelte';
   import Sidebar from './Sidebar.svelte';
   import Tabs from './Tabs.svelte';
 
   const workspace = new Workspace();
+  void settings.load();
   const repos = new Load('repository list', api.listRepos);
   let signOutError = $state<string | null>(null);
   const failure = $derived(repos.status.failure);
@@ -59,10 +62,13 @@
   </aside>
 
   <section class="main">
-    {#if workspace.openTabs.length === 0}
+    {#if workspace.openTabs.length === 0 && workspace.settings === 'closed'}
       <Notice title="No repository open">Pick one from the sidebar.</Notice>
     {:else}
       <Tabs {workspace} />
+      {#if workspace.settings === 'active'}
+        <SettingsPage />
+      {/if}
       {#each workspace.openTabs as ref (repoKey(ref))}
         {@const repo = byKey.get(repoKey(ref))}
         {@const tab = workspace.tabState.get(repoKey(ref))}
@@ -82,7 +88,20 @@
   <span>{repos.current.state.kind === 'ready' ? `${repos.current.state.value.length} repositories` : 'Loading repositories'}</span>
   <span>{workspace.openTabs.length} open</span>
   {#if signOutError}<span class="error" role="alert">{signOutError}</span>{/if}
-  <button class="sign-out" onclick={signOut}>Sign out</button>
+  <button class="foot-button settings" aria-pressed={workspace.settings === 'active'} onclick={() => workspace.openSettings()}>
+    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+      <circle cx="8" cy="8" r="2.25" fill="none" stroke="currentColor" stroke-width="1.5" />
+      <path
+        d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+      />
+    </svg>
+    Settings
+  </button>
+  <button class="foot-button" onclick={signOut}>Sign out</button>
 </footer>
 
 <style>
@@ -148,12 +167,17 @@
   .error {
     color: var(--danger);
   }
-  .sign-out {
-    margin-left: auto;
+  .foot-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     padding: 0 6px;
     border-radius: 3px;
   }
-  .sign-out:hover {
+  .settings {
+    margin-left: auto;
+  }
+  .foot-button:hover {
     background: var(--bg-hover);
     color: var(--text);
   }
