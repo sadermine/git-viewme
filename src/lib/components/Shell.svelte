@@ -90,13 +90,10 @@
   {#if signOutError}<span class="error" role="alert">{signOutError}</span>{/if}
   <button class="foot-button settings" onclick={() => workspace.openSettings()}>
     <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-      <circle cx="8" cy="8" r="2.25" fill="none" stroke="currentColor" stroke-width="1.5" />
       <path
-        d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linecap="round"
+        d="M6.78 2.53L6.83 0.59L9.17 0.59L9.22 2.53L11 3.27L12.41 1.93L14.07 3.59L12.73 5L13.47 6.78L15.41 6.83L15.41 9.17L13.47 9.22L12.73 11L14.07 12.41L12.41 14.07L11 12.73L9.22 13.47L9.17 15.41L6.83 15.41L6.78 13.47L5 12.73L3.59 14.07L1.93 12.41L3.27 11L2.53 9.22L0.59 9.17L0.59 6.83L2.53 6.78L3.27 5L1.93 3.59L3.59 1.93L5 3.27ZM10.4 8A2.4 2.4 0 1 0 5.6 8A2.4 2.4 0 1 0 10.4 8Z"
+        fill="currentColor"
+        fill-rule="evenodd"
       />
     </svg>
     Settings
