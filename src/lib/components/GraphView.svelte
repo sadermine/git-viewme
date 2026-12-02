@@ -58,7 +58,7 @@
   // window resize, or a hidden tab shown again moves the arrows with the cards. Observing an element
   // reports its size at once, so this measures after each board change too.
   $effect(() => {
-    void [layout, marks, edges, pending];
+    void layout;
     if (grid === null) return;
     const observer = new ResizeObserver(() => measure());
     observer.observe(grid);
