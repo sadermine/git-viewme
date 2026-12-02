@@ -19,6 +19,7 @@
   } from '#lib/board.ts';
   import LoadView from '#lib/components/LoadView.svelte';
   import Notice from '#lib/components/Notice.svelte';
+  import GraphView from '#lib/components/GraphView.svelte';
   import UpNextPanel from '#lib/components/UpNextPanel.svelte';
   import { describeError } from '#lib/errors.ts';
   import { Load, session } from '#lib/session.svelte.ts';
@@ -53,14 +54,15 @@
   const MODES = [
     { id: 'lanes', label: 'Lanes' },
     { id: 'readiness', label: 'Readiness' },
+    { id: 'graph', label: 'Graph' },
   ] as const;
   // Lasts while the tab is open, since RepoTab keeps a shown view mounted; not saved across restarts.
-  let mode = $state<'lanes' | 'readiness'>('lanes');
+  let mode = $state<'lanes' | 'readiness' | 'graph'>('lanes');
   /** Whether Readiness shows the Up next panel. Kept here, beside `mode` and outside the load's
    *  snippet, so a refresh does not reset it. */
   let upNextShown = $state(true);
   /** The lanes the user has folded or opened in each mode, by lane key, so switching modes keeps
-   *  each mode's own. Lasts while the view is mounted. */
+   *  each mode's own. Lasts while the view is mounted. The Graph folds no lane. */
   const flipped = { lanes: new SvelteSet<string>(), readiness: new SvelteSet<string>() };
   /** The card whose links the Readiness view outlines. */
   let selected = $state<string | null>(null);
@@ -124,6 +126,7 @@
   /** Folds or opens a lane in the current mode, then focuses the lane's other control, so the
    *  focus does not drop to the page with the button that was pressed. */
   async function toggle(column: Column) {
+    if (mode === 'graph') return;
     const key = laneKey(column);
     const set = flipped[mode];
     if (set.has(key)) set.delete(key);
@@ -401,6 +404,8 @@
         {/if}
         {#if value.columns.length === 0}
           <Notice title="This project has no items." />
+        {:else if mode === 'graph'}
+          <GraphView board={value} />
         {:else}
           {@const readiness = mode === 'readiness'}
           {@const waits = readiness ? waitingOn(value) : new Map<string, Card[]>()}
