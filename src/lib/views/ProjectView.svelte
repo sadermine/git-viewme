@@ -61,6 +61,9 @@
   /** Whether Readiness shows the Up next panel. Kept here, beside `mode` and outside the load's
    *  snippet, so a refresh does not reset it. */
   let upNextShown = $state(true);
+  /** Whether the Graph shows its list of cards with no blocked-by links. Kept here for the same
+   *  reason as `upNextShown`. */
+  let looseShown = $state(true);
   /** The lanes the user has folded or opened in each mode, by lane key, so switching modes keeps
    *  each mode's own. Lasts while the view is mounted. The Graph folds no lane. */
   const flipped = { lanes: new SvelteSet<string>(), readiness: new SvelteSet<string>() };
@@ -254,6 +257,46 @@
   </svg>
 {/snippet}
 
+{#snippet moveControl(value: Board, targets: Column[], card: Card)}
+  {@const busy = pending[card.item_id] !== undefined}
+  {#if targets.length > 0 || busy}
+    <div class="move" onfocusout={leaveMenu}>
+      <button
+        class="move-button"
+        data-move={card.item_id}
+        aria-haspopup="menu"
+        aria-expanded={menuFor === card.item_id}
+        aria-disabled={busy}
+        onclick={() => {
+          if (!busy) menuFor = menuFor === card.item_id ? null : card.item_id;
+        }}
+      >
+        {busy ? 'Moving…' : 'Move to'}
+      </button>
+      {#if menuFor === card.item_id}
+        <div
+          class="menu"
+          role="menu"
+          tabindex="-1"
+          aria-label="Move {card.title} to"
+          {@attach focusFirstItem}
+          onkeydown={(event) => menuKey(event, card.item_id)}
+        >
+          {#each targets as target (target.option_id)}
+            <button
+              role="menuitem"
+              onclick={() => {
+                menuFor = null;
+                void move(value, card.item_id, target, true);
+              }}>{target.name}</button
+            >
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet cardView(
   value: Board,
   targets: Column[],
@@ -325,42 +368,7 @@
         </ul>
       {/if}
     {/if}
-    {#if targets.length > 0 || busy}
-      <div class="move" onfocusout={leaveMenu}>
-        <button
-          class="move-button"
-          data-move={card.item_id}
-          aria-haspopup="menu"
-          aria-expanded={menuFor === card.item_id}
-          aria-disabled={busy}
-          onclick={() => {
-            if (!busy) menuFor = menuFor === card.item_id ? null : card.item_id;
-          }}
-        >
-          {busy ? 'Moving…' : 'Move to'}
-        </button>
-        {#if menuFor === card.item_id}
-          <div
-            class="menu"
-            role="menu"
-            tabindex="-1"
-            aria-label="Move {card.title} to"
-            {@attach focusFirstItem}
-            onkeydown={(event) => menuKey(event, card.item_id)}
-          >
-            {#each targets as target (target.option_id)}
-              <button
-                role="menuitem"
-                onclick={() => {
-                  menuFor = null;
-                  void move(value, card.item_id, target, true);
-                }}>{target.name}</button
-              >
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/if}
+    {@render moveControl(value, targets, card)}
   </article>
 {/snippet}
 
@@ -405,7 +413,12 @@
         {#if value.columns.length === 0}
           <Notice title="This project has no items." />
         {:else if mode === 'graph'}
-          <GraphView board={value} />
+          <GraphView board={value} {pending} bind:looseShown>
+            {#snippet control(card: Card)}
+              {@const lane = laneOf(value, card.item_id)}
+              {@render moveControl(value, lane === undefined ? [] : moveTargets(value, lane), card)}
+            {/snippet}
+          </GraphView>
         {:else}
           {@const readiness = mode === 'readiness'}
           {@const waits = readiness ? waitingOn(value) : new Map<string, Card[]>()}

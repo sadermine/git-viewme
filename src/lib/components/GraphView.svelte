@@ -1,32 +1,49 @@
 <script lang="ts">
-  import { blockersLeft, laneKey } from '#lib/board.ts';
+  import type { Snippet } from 'svelte';
+  import { blockersLeft, laneKind, laneOf } from '#lib/board.ts';
   import * as api from '#lib/api.ts';
-  import { arrowPath, graphEdges, graphMarks, graphRows, type Rect } from '#lib/graph.ts';
-  import type { Board } from '#lib/types.ts';
+  import { arrowPath, graphCycles, graphEdges, graphLayout, graphMarks, type Rect } from '#lib/graph.ts';
+  import type { Board, Card, Column } from '#lib/types.ts';
 
-  let { board }: { board: Board } = $props();
+  let {
+    board,
+    pending,
+    looseShown = $bindable(),
+    control,
+  }: {
+    board: Board;
+    /** Cards whose move GitHub has not answered, from ProjectView. */
+    pending: Readonly<Record<string, string>>;
+    /** Whether the list of cards with no blocked-by links is open. Kept by ProjectView, so a
+     *  refresh does not reset it. */
+    looseShown: boolean;
+    /** ProjectView's Move to control for a card, so every Graph move goes through its `move`. */
+    control: Snippet<[Card]>;
+  } = $props();
 
   // Marker IDs are document-wide, and another repository tab can show a Graph at the same time.
   const uid = $props.id();
 
-  const rows = $derived(graphRows(board));
+  const layout = $derived(graphLayout(board));
   const edges = $derived(graphEdges(board));
   const marks = $derived(graphMarks(board));
+  const cycles = $derived(graphCycles(board));
+  const width = $derived(layout.placed.reduce((most, each) => Math.max(most, each.column + 1), 0));
 
-  /** The grid the cards sit in. The arrows are drawn in its coordinates, inside the same scrolling
-   *  element, so a scroll moves cards and arrows together. */
+  /** The grid the linked cards sit in. The arrows are drawn in its coordinates, inside the same
+   *  scrolling element, so a scroll moves cards and arrows together. */
   let grid = $state<HTMLElement | null>(null);
   let size = $state({ width: 0, height: 0 });
   let rects = $state(new Map<string, Rect>());
 
-  /** Reads every card's box relative to the grid, in one pass. */
+  /** Reads every linked card's box relative to the grid, in one pass. */
   function measure() {
     if (grid === null) return;
     const origin = grid.getBoundingClientRect();
     const next = new Map<string, Rect>();
-    for (const element of grid.querySelectorAll<HTMLElement>('[data-graph-card]')) {
+    for (const element of grid.querySelectorAll<HTMLElement>('[data-card]')) {
       const box = element.getBoundingClientRect();
-      next.set(element.dataset.graphCard ?? '', {
+      next.set(element.dataset.card ?? '', {
         x: box.left - origin.left,
         y: box.top - origin.top,
         width: box.width,
@@ -37,17 +54,15 @@
     size = { width: grid.offsetWidth, height: grid.offsetHeight };
   }
 
-  // Effects run after the DOM is updated, so the cards of a changed board are in place.
+  // Watches the grid and every card in it, so a changed board, a card that grows or shrinks, a
+  // window resize, or a hidden tab shown again moves the arrows with the cards. Observing an element
+  // reports its size at once, so this measures after each board change too.
   $effect(() => {
-    void [rows, marks, edges];
-    measure();
-  });
-
-  // A hidden tab measures zero; showing it, or a change in the window or a card's size, resizes the grid.
-  $effect(() => {
+    void [layout, marks, edges, pending];
     if (grid === null) return;
     const observer = new ResizeObserver(() => measure());
     observer.observe(grid);
+    for (const element of grid.querySelectorAll<HTMLElement>('[data-card]')) observer.observe(element);
     return () => observer.disconnect();
   });
 
@@ -58,80 +73,69 @@
       return from === undefined || to === undefined ? [] : [{ ...edge, d: arrowPath(from, to) }];
     }),
   );
+
+  /** The chip class of a lane, by what the lane means to Readiness. */
+  function chip(lane: Column | undefined): string {
+    if (lane === undefined || lane.option_id === null) return 'plain';
+    return laneKind(lane) ?? 'status';
+  }
+
+  const ref = (card: Card) => (card.number === null ? card.title : `#${card.number}`);
+  const count = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'} with no blocked-by links`;
 </script>
 
-<div class="graph">
-  <div class="grid" bind:this={grid} style:grid-template-columns="160px repeat({board.columns.length}, 240px)">
-    <div class="corner"></div>
-    {#each board.columns as column (laneKey(column))}
-      <div class="lane">{column.name} <span class="count">{column.cards.length}</span></div>
-    {/each}
-    {#each rows as row (row.key)}
-      <div class="row-label" title={row.parent === null ? undefined : `${row.parent.repository}#${row.parent.number} ${row.parent.title}`}>
-        {#if row.parent === null}
-          <span class="none">No parent</span>
-        {:else}
-          <span class="number">#{row.parent.number}</span>
-          <span class="title">{row.parent.title}</span>
+{#snippet cardView(card: Card)}
+  {@const lane = laneOf(board, card.item_id)}
+  {@const mark = marks.get(card.item_id)}
+  {@const left = blockersLeft(board, card)}
+  {@const cycle = cycles.get(card.item_id)}
+  <article
+    class="card"
+    class:start={mark?.kind === 'start'}
+    class:free={mark?.kind === 'free'}
+    data-card={card.item_id}
+    aria-busy={pending[card.item_id] !== undefined}
+  >
+    <button class="open" title={card.url} onclick={() => api.openExternal(card.url)}>
+      <span class="head">
+        {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
+        <span class="chip {chip(lane)}">{lane?.name ?? ''}</span>
+      </span>
+      <span class="title">{card.title}</span>
+      {#if card.parent === null}
+        <span class="parent none">No parent</span>
+      {:else}
+        <span class="parent" title="{card.parent.repository}#{card.parent.number} {card.parent.title}">
+          ↳ #{card.parent.number} {card.parent.title}
+        </span>
+      {/if}
+    </button>
+    {#if mark !== undefined || left.length > 0 || cycle !== undefined}
+      <span class="pills">
+        {#if mark?.kind === 'start'}
+          <span class="pill ok">{mark.high ? 'can start · high' : 'can start'}</span>
+        {:else if mark?.kind === 'free'}
+          <span class="pill ok">free to make Ready</span>
         {/if}
-      </div>
-      {#each row.cells as cell, index (index)}
-        <div class="cell">
-          {#each cell as card (card.item_id)}
-            {@const mark = marks.get(card.item_id)}
-            {@const left = blockersLeft(board, card)}
-            <!-- data-graph-card, not data-card: focusCard in ProjectView finds a card by data-card. -->
-            <button
-              class="card"
-              class:start={mark?.kind === 'start'}
-              class:free={mark?.kind === 'free'}
-              data-graph-card={card.item_id}
-              title={card.url}
-              onclick={() => api.openExternal(card.url)}
-            >
-              <span class="head">
-                {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
-                <span class="title">{card.title}</span>
-              </span>
-              {#if mark !== undefined || left.length > 0}
-                <span class="pills">
-                  {#if mark?.kind === 'start'}
-                    <span class="pill ok">{mark.high ? 'can start · high' : 'can start'}</span>
-                  {:else if mark?.kind === 'free'}
-                    <span class="pill ok">free to make Ready</span>
-                  {/if}
-                  {#each left as link (`${link.repository}#${link.number}`)}
-                    <span class="pill warn" title="Blocked by {link.repository}#{link.number} {link.title}">waits on #{link.number}</span>
-                  {/each}
-                </span>
-              {/if}
-            </button>
-          {/each}
-        </div>
-      {/each}
-    {/each}
-    <svg class="arrows" width={size.width} height={size.height} aria-hidden="true">
-      <defs>
-        <marker id="{uid}-open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path class="head-open" d="M0 0L10 5L0 10z" />
-        </marker>
-        <marker id="{uid}-cleared" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path class="head-cleared" d="M0 0L10 5L0 10z" />
-        </marker>
-      </defs>
-      {#each arrows as arrow (`${arrow.from}>${arrow.to}`)}
-        <path
-          class="arrow"
-          class:cleared={arrow.cleared}
-          d={arrow.d}
-          marker-end="url(#{uid}-{arrow.cleared ? 'cleared' : 'open'})"
-        />
-      {/each}
-    </svg>
-  </div>
+        {#each left as link (`${link.repository}#${link.number}`)}
+          {@const away = link.item_id === null || laneOf(board, link.item_id) === undefined}
+          <span class="pill warn" title="Blocked by {link.repository}#{link.number} {link.title}">
+            waits on #{link.number}{away ? ' · not on this board' : ''}
+          </span>
+        {/each}
+        {#if cycle !== undefined}
+          <span class="pill cycle">cycle with {cycle.map(ref).join(', ')}</span>
+        {/if}
+      </span>
+    {/if}
+    {@render control(card)}
+  </article>
+{/snippet}
+
+<div class="graph">
   <ul class="legend" aria-label="Legend">
     <li><span class="swatch start"></span>Can start now: in Ready, no blocker left</li>
-    <li><span class="swatch free"></span>Dashed card: in Backlog, no blocker left, free to make Ready</li>
+    <li><span class="swatch free"></span>Free to make Ready: in Backlog, no blocker left</li>
     <li>
       <svg width="36" height="10" aria-hidden="true"><path class="arrow" d="M2 5H34" /></svg>
       Blocker to the card waiting on it
@@ -140,7 +144,59 @@
       <svg width="36" height="10" aria-hidden="true"><path class="arrow cleared" d="M2 5H34" /></svg>
       Cleared: the blocker is closed or in Done, or the waiting card is in Done
     </li>
+    <li>
+      <svg width="36" height="10" aria-hidden="true"><path class="arrow cycle" d="M2 5H34" /></svg>
+      Cycle: the cards block each other
+    </li>
   </ul>
+  <div class="scroll">
+    {#if layout.placed.length === 0}
+      <p class="empty">No card on this board has a blocked-by link.</p>
+    {:else}
+      <div class="grid" bind:this={grid} style:grid-template-columns="repeat({width}, 260px)">
+        <svg class="arrows" width={size.width} height={size.height} aria-hidden="true">
+          <defs>
+            {#each ['solid', 'cleared', 'cycle'] as kind (kind)}
+              <marker id="{uid}-{kind}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path class="tip {kind}" d="M0 0L10 5L0 10z" />
+              </marker>
+            {/each}
+          </defs>
+          {#each arrows as arrow (`${arrow.from}>${arrow.to}`)}
+            <path
+              class="arrow"
+              class:cleared={arrow.cleared}
+              class:cycle={arrow.cycle}
+              d={arrow.d}
+              marker-end="url(#{uid}-{arrow.cycle ? 'cycle' : arrow.cleared ? 'cleared' : 'solid'})"
+            />
+          {/each}
+        </svg>
+        {#each layout.placed as each (each.card.item_id)}
+          <div class="cell" style:grid-column={each.column + 1} style:grid-row={each.row + 1}>
+            {@render cardView(each.card)}
+          </div>
+        {/each}
+      </div>
+    {/if}
+    {#if layout.loose.length > 0}
+      <section class="loose">
+        <button class="loose-toggle" aria-expanded={looseShown} onclick={() => (looseShown = !looseShown)}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d={looseShown ? 'M4 6l4 4 4-4' : 'M6 4l4 4-4 4'} fill="none" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+          {count(layout.loose.length)}
+        </button>
+        {#if looseShown}
+          <div class="loose-cards">
+            {#each layout.loose as card (card.item_id)}
+              {@render cardView(card)}
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
+  </div>
 </div>
 
 <style>
@@ -150,147 +206,15 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    overflow: auto;
-  }
-  .grid {
-    position: relative;
-    display: grid;
-    width: max-content;
-    align-items: start;
-  }
-  .corner,
-  .lane {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-chrome);
-    font-weight: 600;
-  }
-  .corner {
-    left: 0;
-    z-index: 3;
-  }
-  .count {
-    margin-left: 4px;
-    padding: 0 6px;
-    border-radius: 8px;
-    color: var(--text-muted);
-    background: var(--bg-hover);
-    font-size: 12px;
-    font-weight: normal;
-  }
-  .row-label {
-    position: sticky;
-    left: 0;
-    z-index: 2;
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 10px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-chrome);
-    font-size: 12px;
-  }
-  .row-label .title {
-    overflow-wrap: anywhere;
-  }
-  .none {
-    color: var(--text-muted);
-    font-style: italic;
-  }
-  .cell {
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 10px 24px;
-    border-bottom: 1px solid var(--border);
-  }
-  .card {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 8px;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    background: var(--bg);
-    text-align: left;
-  }
-  .card:hover,
-  .card:focus-visible {
-    border-color: var(--accent);
-  }
-  .card.start {
-    border: 2px solid var(--ok);
-  }
-  .card.free {
-    border-style: dashed;
-  }
-  .head {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .number {
-    color: var(--text-muted);
-    font-size: 12px;
-  }
-  .title {
-    overflow-wrap: anywhere;
-  }
-  .pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .pill {
-    padding: 0 6px;
-    border-radius: 8px;
-    font-size: 11px;
-  }
-  .pill.ok {
-    color: var(--ok);
-    background: var(--bg-ok);
-  }
-  .pill.warn {
-    color: var(--warn);
-    background: var(--bg-warn);
-  }
-  /* Above the cells and below the cards, so an arrow passing a card goes behind it, and under the
-     sticky headers. */
-  .arrows {
-    position: absolute;
-    top: 0;
-    left: 0;
-    pointer-events: none;
-    overflow: visible;
-  }
-  .arrow {
-    fill: none;
-    stroke: var(--warn);
-    stroke-width: 1.5;
-  }
-  .arrow.cleared {
-    stroke: var(--text-muted);
-    stroke-dasharray: 5 4;
-  }
-  .head-open {
-    fill: var(--warn);
-  }
-  .head-cleared {
-    fill: var(--text-muted);
   }
   .legend {
+    flex: none;
     display: flex;
     flex-wrap: wrap;
     gap: 6px 20px;
     margin: 0;
-    padding: 10px 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
     list-style: none;
     color: var(--text-muted);
     font-size: 12px;
@@ -312,5 +236,185 @@
   }
   .swatch.free {
     border-style: dashed;
+  }
+  /* The graph and the list scroll together, both ways. */
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px;
+  }
+  .empty {
+    margin: 0 0 16px;
+    color: var(--text-muted);
+  }
+  .grid {
+    position: relative;
+    display: grid;
+    width: max-content;
+    column-gap: 72px;
+    row-gap: 16px;
+    align-items: start;
+  }
+  .cell {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+  }
+  /* Raised while focus is inside, so its open Move to menu is not covered by the card below. */
+  .cell:focus-within {
+    z-index: 2;
+  }
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--bg);
+  }
+  .card:hover,
+  .card:focus-within {
+    border-color: var(--accent);
+  }
+  .card.start {
+    border: 2px solid var(--ok);
+  }
+  .card.free {
+    border-style: dashed;
+  }
+  .card[aria-busy='true'] {
+    opacity: 0.6;
+  }
+  .open {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 8px 6px;
+    border: none;
+    background: none;
+    text-align: left;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .number {
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+  .title {
+    overflow-wrap: anywhere;
+  }
+  .parent {
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .parent.none {
+    font-style: italic;
+  }
+  .chip {
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .chip.ready {
+    color: var(--ok);
+    background: var(--bg-ok);
+  }
+  .chip.done {
+    color: var(--text-muted);
+    background: var(--bg-hover);
+  }
+  .chip.backlog {
+    color: var(--text-muted);
+    border: 1px dashed var(--border);
+  }
+  .chip.status {
+    color: var(--accent);
+    background: var(--bg-selected);
+  }
+  .chip.plain {
+    color: var(--text-muted);
+    border-color: var(--border);
+  }
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 8px 6px;
+  }
+  .pill {
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 11px;
+  }
+  .pill.ok {
+    color: var(--ok);
+    background: var(--bg-ok);
+  }
+  .pill.warn,
+  .pill.cycle {
+    color: var(--warn);
+    background: var(--bg-warn);
+  }
+  /* Under the cards and taking no pointer events, so an arrow passing a card goes behind it. */
+  .arrows {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: visible;
+  }
+  .arrow {
+    fill: none;
+    stroke: var(--text);
+    stroke-width: 1.5;
+  }
+  .arrow.cleared {
+    stroke: var(--text-muted);
+    stroke-dasharray: 5 4;
+  }
+  .arrow.cycle {
+    stroke: var(--warn);
+  }
+  .tip.solid {
+    fill: var(--text);
+  }
+  .tip.cleared {
+    fill: var(--text-muted);
+  }
+  .tip.cycle {
+    fill: var(--warn);
+  }
+  .loose {
+    margin-top: 24px;
+  }
+  .loose-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 0;
+    border: none;
+    color: var(--text);
+    background: none;
+    font-weight: 600;
+  }
+  .loose-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 260px);
+    gap: 12px;
+    margin-top: 8px;
+    align-items: start;
+  }
+  .loose-cards > .card:focus-within {
+    z-index: 2;
   }
 </style>
