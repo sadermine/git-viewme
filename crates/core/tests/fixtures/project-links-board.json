@@ -1,0 +1,232 @@
+{
+  "data": {
+    "repositoryOwner": {
+      "projectV2": {
+        "id": "PVT_kwHOAI8Kb84BqtBu",
+        "url": "https://github.com/users/sadermine/projects/15",
+        "field": {
+          "id": "PVTSSF_lAHOAI8Kb84BqtBuzhpC8oM",
+          "options": [
+            {
+              "id": "9e7436d8",
+              "name": "Backlog"
+            },
+            {
+              "id": "bf608252",
+              "name": "Ready"
+            },
+            {
+              "id": "8e2745a3",
+              "name": "In progress"
+            },
+            {
+              "id": "0a7ea957",
+              "name": "Blocked"
+            },
+            {
+              "id": "e390f933",
+              "name": "In review"
+            },
+            {
+              "id": "c09413db",
+              "name": "In QA"
+            },
+            {
+              "id": "057691f1",
+              "name": "For deployment"
+            },
+            {
+              "id": "3c12fb57",
+              "name": "Done"
+            }
+          ]
+        },
+        "items": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": [
+            {
+              "id": "PVTI_lAHOAI8Kb84BqtBuzhG9LWY",
+              "isArchived": false,
+              "fullDatabaseId": "297610598",
+              "fieldValueByName": {
+                "optionId": "3c12fb57"
+              },
+              "content": {
+                "title": "Issues view refetches every page on each open and toggle",
+                "number": 11,
+                "url": "https://github.com/sadermine/git-viewme/issues/11",
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "bug"
+                    }
+                  ]
+                },
+                "id": "I_kwDOVatrzs8AAAABdHXvcA",
+                "state": "CLOSED",
+                "parent": null,
+                "blockedBy": {
+                  "nodes": []
+                }
+              }
+            },
+            {
+              "id": "PVTI_lAHOAI8Kb84BqtBuzhG9Lh0",
+              "isArchived": false,
+              "fullDatabaseId": "297610781",
+              "fieldValueByName": {
+                "optionId": "3c12fb57"
+              },
+              "content": {
+                "title": "Manual refresh",
+                "number": 24,
+                "url": "https://github.com/sadermine/git-viewme/issues/24",
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "story"
+                    }
+                  ]
+                },
+                "id": "I_kwDOVatrzs8AAAABdbpOpA",
+                "state": "CLOSED",
+                "parent": null,
+                "blockedBy": {
+                  "nodes": [
+                    {
+                      "id": "I_kwDOVatrzs8AAAABdHXvcA",
+                      "number": 11,
+                      "title": "Issues view refetches every page on each open and toggle",
+                      "state": "CLOSED",
+                      "repository": {
+                        "nameWithOwner": "sadermine/git-viewme"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "PVTI_lAHOAI8Kb84BqtBuzhG9LmI",
+              "isArchived": false,
+              "fullDatabaseId": "297610850",
+              "fieldValueByName": {
+                "optionId": "9e7436d8"
+              },
+              "content": {
+                "title": "Automatic refresh",
+                "number": 28,
+                "url": "https://github.com/sadermine/git-viewme/issues/28",
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "story"
+                    }
+                  ]
+                },
+                "id": "I_kwDOVatrzs8AAAABdcFW-Q",
+                "state": "OPEN",
+                "parent": {
+                  "id": "I_kwDOQmd7a88AAAABkTYm2g",
+                  "number": 17730,
+                  "title": "Smoke Copilot - Issue Group",
+                  "state": "OPEN",
+                  "repository": {
+                    "nameWithOwner": "github/gh-aw-mcpg"
+                  }
+                },
+                "blockedBy": {
+                  "nodes": [
+                    {
+                      "id": "I_kwDOVatrzs8AAAABdbpOpA",
+                      "number": 24,
+                      "title": "Manual refresh",
+                      "state": "CLOSED",
+                      "repository": {
+                        "nameWithOwner": "sadermine/git-viewme"
+                      }
+                    },
+                    {
+                      "id": "I_kwDOVatrzs8AAAABdHXvcA",
+                      "number": 11,
+                      "title": "Issues view refetches every page on each open and toggle",
+                      "state": "CLOSED",
+                      "repository": {
+                        "nameWithOwner": "sadermine/git-viewme"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "PVTI_lAHOAI8Kb84BqtBuzhNh1XM",
+              "isArchived": false,
+              "fullDatabaseId": "325178739",
+              "fieldValueByName": {
+                "optionId": "8e2745a3"
+              },
+              "content": {
+                "title": "Add a Readiness view of the project board",
+                "number": 79,
+                "url": "https://github.com/sadermine/git-viewme/issues/79",
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "story"
+                    }
+                  ]
+                },
+                "id": "I_kwDOVatrzs8AAAABkRN4AA",
+                "state": "OPEN",
+                "parent": null,
+                "blockedBy": {
+                  "nodes": []
+                }
+              }
+            },
+            {
+              "id": "PVTI_lAHOAI8Kb84BqtBuzhNh1Yg",
+              "isArchived": false,
+              "fullDatabaseId": "325178760",
+              "fieldValueByName": {
+                "optionId": "9e7436d8"
+              },
+              "content": {
+                "title": "Add an Up next panel to the Readiness view",
+                "number": 80,
+                "url": "https://github.com/sadermine/git-viewme/issues/80",
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "story"
+                    }
+                  ]
+                },
+                "id": "I_kwDOVatrzs8AAAABkROJYg",
+                "state": "OPEN",
+                "parent": null,
+                "blockedBy": {
+                  "nodes": [
+                    {
+                      "id": "I_kwDOVatrzs8AAAABkRN4AA",
+                      "number": 79,
+                      "title": "Add a Readiness view of the project board",
+                      "state": "OPEN",
+                      "repository": {
+                        "nameWithOwner": "sadermine/git-viewme"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

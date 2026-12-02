@@ -102,6 +102,24 @@ pub struct Card {
     pub number: Option<u32>,
     pub url: String,
     pub labels: Vec<String>,
+    /// The issue's parent issue. `None` for a pull request or a draft.
+    pub parent: Option<IssueLink>,
+    /// The issues this issue is blocked by. Empty for a pull request or a draft.
+    pub blocked_by: Vec<IssueLink>,
+}
+
+/// An issue a card's issue is linked to, as its parent or a blocker. Its lane is not kept here:
+/// the interface reads it from the board on screen through `item_id`, so a card moved in the app
+/// never leaves a stale lane on the cards linked to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct IssueLink {
+    pub number: u32,
+    pub title: String,
+    pub state: IssueState,
+    /// `owner/name`, since a project can hold issues of several repositories.
+    pub repository: String,
+    /// The linked issue's card on this board, or `None` when it is not on the board.
+    pub item_id: Option<String>,
 }
 
 /// Sets one project item's `Status` to an option. Nothing clears it, so no card moves to the app's

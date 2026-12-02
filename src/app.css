@@ -13,6 +13,10 @@
   --fill: #1b1f24;
   --on-fill: #ffffff;
   --danger: #b42318;
+  --ok: #116329;
+  --bg-ok: #dff3e4;
+  --warn: #8a5a00;
+  --bg-warn: #fbefd0;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -29,6 +33,10 @@
     --fill: #e6e8eb;
     --on-fill: #1d1f23;
     --danger: #ff9b8f;
+    --ok: #6fdd8b;
+    --bg-ok: #1b3a26;
+    --warn: #f0b849;
+    --bg-warn: #40300f;
   }
 }
 

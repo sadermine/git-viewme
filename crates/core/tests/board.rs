@@ -1,5 +1,6 @@
 use git_viewme_core::{
-    Board, Card, CardMove, Column, CoreError, board_from_pages, card_move_request,
+    Board, Card, CardMove, Column, CoreError, IssueLink, IssueState, board_from_pages,
+    card_move_request,
 };
 use serde_json::{Value, json};
 
@@ -9,6 +10,12 @@ const PROJECT_URL: &str = "https://github.com/users/sadermine/projects/7";
 /// items: one `Paused`, one `Up Next` and one with no status. The two `optionId` values were
 /// added after the recording, from a later read of the same project.
 const RECORDED: &str = include_str!("fixtures/public-roadmap-board.json");
+
+/// The board query against sadermine/git-viewme's project 15, trimmed to the items of #11, #24,
+/// #28, #79 and #80. #80 is blocked by #79, which is open and in progress; #28 by #24 and #11, both
+/// closed and in Done; #24 by #11. No card on the project had a parent, so #28's `parent` was added
+/// after the recording, from a read of github/gh-aw-mcpg#17731, a public issue that has one.
+const RECORDED_LINKS: &str = include_str!("fixtures/project-links-board.json");
 
 fn page(field: Value, items: Value) -> String {
     json!({ "data": { "repositoryOwner": { "projectV2": {
@@ -36,12 +43,41 @@ fn issue(status: Option<&str>, number: u32) -> Value {
         "fieldValueByName": status
             .map(|name| json!({ "name": name, "optionId": format!("id-{name}") })),
         "content": {
+            "id": format!("I_{number}"),
             "title": format!("Issue {number}"),
             "number": number,
             "url": format!("https://github.com/sadermine/repo/issues/{number}"),
-            "labels": { "nodes": [{ "name": "bug" }] }
+            "labels": { "nodes": [{ "name": "bug" }] },
+            "state": "OPEN",
+            "parent": null,
+            "blockedBy": { "nodes": [] }
         }
     })
+}
+
+/// A link as the board query sends it, to issue `I_<number>` of `repository`.
+fn link(number: u32, state: &str, repository: &str) -> Value {
+    json!({
+        "id": format!("I_{number}"),
+        "number": number,
+        "title": format!("Issue {number}"),
+        "state": state,
+        "repository": { "nameWithOwner": repository }
+    })
+}
+
+/// Each card's blockers as (card, blocker number, the blocker's card).
+fn blockers(board: &Board) -> Vec<(&str, u32, Option<&str>)> {
+    board
+        .columns
+        .iter()
+        .flat_map(|column| &column.cards)
+        .flat_map(|card| {
+            card.blocked_by
+                .iter()
+                .map(|link| (card.item_id.as_str(), link.number, link.item_id.as_deref()))
+        })
+        .collect()
 }
 
 /// Each column as its name, its option ID and the IDs of its cards, in board order.
@@ -91,6 +127,8 @@ fn board_from_pages_items_across_pages_follow_status_option_order() {
             number: Some(2),
             url: "https://github.com/sadermine/repo/issues/2".into(),
             labels: vec!["bug".into()],
+            parent: None,
+            blocked_by: vec![],
         }
     );
 }
@@ -170,6 +208,8 @@ fn board_from_pages_draft_has_title_only_and_opens_in_the_project() {
                 number: None,
                 url: format!("{PROJECT_URL}?pane=issue&itemId=555"),
                 labels: vec![],
+                parent: None,
+                blocked_by: vec![],
             }],
         }
     );
@@ -337,4 +377,137 @@ fn board_from_pages_option_named_no_status_in_another_case_or_spacing_still_rena
     let board = board_from_pages([body.as_str()]).unwrap();
 
     assert_eq!(board.columns[0].name, "Status not set");
+}
+
+fn card_of(board: &Board, number: u32) -> &Card {
+    board
+        .columns
+        .iter()
+        .flat_map(|column| &column.cards)
+        .find(|card| card.number == Some(number))
+        .unwrap()
+}
+
+#[test]
+fn board_from_pages_recorded_board_carries_each_cards_parent_and_blockers() {
+    let board = board_from_pages([RECORDED_LINKS]).unwrap();
+    let in_progress = "PVTI_lAHOAI8Kb84BqtBuzhNh1XM";
+    let manual_refresh = "PVTI_lAHOAI8Kb84BqtBuzhG9Lh0";
+    let refetch = "PVTI_lAHOAI8Kb84BqtBuzhG9LWY";
+    let blocker = |number: u32, title: &str, state, item_id: &str| IssueLink {
+        number,
+        title: title.into(),
+        state,
+        repository: "sadermine/git-viewme".into(),
+        item_id: Some(item_id.into()),
+    };
+
+    assert_eq!(
+        card_of(&board, 80).blocked_by,
+        [blocker(
+            79,
+            "Add a Readiness view of the project board",
+            IssueState::Open,
+            in_progress
+        )]
+    );
+    assert_eq!(
+        card_of(&board, 28).blocked_by,
+        [
+            blocker(24, "Manual refresh", IssueState::Closed, manual_refresh),
+            blocker(
+                11,
+                "Issues view refetches every page on each open and toggle",
+                IssueState::Closed,
+                refetch
+            ),
+        ]
+    );
+    assert_eq!(
+        card_of(&board, 28).parent,
+        Some(IssueLink {
+            number: 17730,
+            title: "Smoke Copilot - Issue Group".into(),
+            state: IssueState::Open,
+            repository: "github/gh-aw-mcpg".into(),
+            item_id: None,
+        })
+    );
+    assert_eq!(card_of(&board, 79).parent, None);
+    assert!(card_of(&board, 79).blocked_by.is_empty());
+    let done = board
+        .columns
+        .iter()
+        .find(|column| column.name == "Done")
+        .unwrap();
+    assert!(done.cards.iter().any(|card| card.item_id == manual_refresh));
+}
+
+#[test]
+fn board_from_pages_blocker_on_a_later_page_still_gets_its_card() {
+    let options = status_field(&["Backlog", "Done"]);
+    let mut waiting = issue(Some("Backlog"), 1);
+    waiting["content"]["blockedBy"]["nodes"] = json!([link(2, "OPEN", "sadermine/repo")]);
+    let first = page(options.clone(), json!([waiting]));
+    let second = page(options, json!([issue(Some("Done"), 2)]));
+
+    let board = board_from_pages([first.as_str(), second.as_str()]).unwrap();
+
+    assert_eq!(blockers(&board), [("PVTI_1", 2, Some("PVTI_2"))]);
+}
+
+#[test]
+fn board_from_pages_blocker_with_the_same_number_in_another_repository_gets_no_card() {
+    let mut waiting = issue(Some("Backlog"), 1);
+    let mut other = link(2, "OPEN", "sadermine/other");
+    other["id"] = json!("I_other_2");
+    waiting["content"]["blockedBy"]["nodes"] = json!([other]);
+    let body = page(
+        status_field(&["Backlog"]),
+        json!([waiting, issue(Some("Backlog"), 2)]),
+    );
+
+    let board = board_from_pages([body.as_str()]).unwrap();
+
+    assert_eq!(blockers(&board), [("PVTI_1", 2, None)]);
+}
+
+#[test]
+fn board_from_pages_archived_blocker_and_unreadable_blocker_get_no_card() {
+    let mut waiting = issue(Some("Backlog"), 1);
+    waiting["content"]["blockedBy"]["nodes"] = json!([link(2, "OPEN", "sadermine/repo"), null]);
+    let mut archived = issue(Some("Backlog"), 2);
+    archived["isArchived"] = json!(true);
+    let body = page(status_field(&["Backlog"]), json!([waiting, archived]));
+
+    let board = board_from_pages([body.as_str()]).unwrap();
+
+    assert_eq!(blockers(&board), [("PVTI_1", 2, None)]);
+}
+
+#[test]
+fn board_from_pages_pull_request_and_draft_have_no_links() {
+    let pull = json!({
+        "id": "PVTI_pull",
+        "isArchived": false,
+        "fullDatabaseId": "7",
+        "fieldValueByName": null,
+        "content": { "title": "A fix", "number": 9, "url": "https://github.com/o/r/pull/9", "labels": { "nodes": [] } }
+    });
+    let draft = json!({
+        "id": "PVTI_draft",
+        "isArchived": false,
+        "fullDatabaseId": "8",
+        "fieldValueByName": null,
+        "content": { "title": "Idea" }
+    });
+    let body = page(Value::Null, json!([pull, draft]));
+
+    let board = board_from_pages([body.as_str()]).unwrap();
+
+    assert_eq!(board.columns[0].cards.len(), 2);
+    for card in &board.columns[0].cards {
+        assert_eq!(card.parent, None);
+        assert!(card.blocked_by.is_empty());
+    }
 }
