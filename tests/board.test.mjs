@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { moveTargets, placeCard, related, sections, unblocks, withPendingMoves } from '../src/lib/board.ts';
+import { isFolded, moveTargets, placeCard, related, sections, unblocks, withPendingMoves } from '../src/lib/board.ts';
 
 const card = (id) => ({
   item_id: id,
@@ -204,4 +204,33 @@ test('moving the blocker to Done on the board on screen lets the waiting card st
     ['Can start', ['x']],
     ['Waiting', []],
   ]);
+});
+
+const column = (name, option_id) => ({ name, option_id, cards: [] });
+
+test('isFolded_in_lanes_every_lane_starts_open', () => {
+  const none = new Set();
+  for (const each of [column('Backlog', 'b'), column('Done', 'd'), column('No status', null)]) {
+    assert.equal(isFolded(false, each, none), false, each.name);
+  }
+});
+
+test('isFolded_in_readiness_only_a_done_lane_starts_folded', () => {
+  const none = new Set();
+  assert.equal(isFolded(true, column(' dOnE ', 'd'), none), true);
+  for (const each of [column('Backlog', 'b'), column('Ready', 'r'), column('Done', null)]) {
+    assert.equal(isFolded(true, each, none), false, each.name);
+  }
+});
+
+test('isFolded_a_toggled_lane_is_the_opposite_of_how_it_starts', () => {
+  assert.equal(isFolded(false, column('Backlog', 'b'), new Set(['b'])), true);
+  assert.equal(isFolded(true, column('Done', 'd'), new Set(['d'])), false);
+  assert.equal(isFolded(false, column('No status', null), new Set([''])), true);
+});
+
+test('isFolded_two_lanes_with_one_name_fold_apart', () => {
+  const flipped = new Set(['one']);
+  assert.equal(isFolded(false, column('Todo', 'one'), flipped), true);
+  assert.equal(isFolded(false, column('Todo', 'two'), flipped), false);
 });
