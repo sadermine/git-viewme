@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cardColumns, parseMinutes, refreshAfter } from '../src/lib/settings.ts';
+
+const MINUTE = 60_000;
+
+test('the interval field accepts whole minutes from 1 to 1440', () => {
+  assert.deepEqual(parseMinutes('1'), { ok: true, minutes: 1 });
+  assert.deepEqual(parseMinutes('1440'), { ok: true, minutes: 1440 });
+  assert.deepEqual(parseMinutes(' 12 '), { ok: true, minutes: 12 });
+});
+
+test('the interval field refuses zero, negatives, text, decimals, nothing and more than a day', () => {
+  for (const raw of ['0', '-3', 'abc', '1.5', '', '   ', '1441', '1e2', '+5']) {
+    const parsed = parseMinutes(raw);
+    assert.equal(parsed.ok, false, `${JSON.stringify(raw)} was accepted`);
+    assert.match(parsed.message, /1 to 1440/);
+  }
+});
+
+test('automatic refresh waits the chosen minutes', () => {
+  assert.equal(refreshAfter({ card_layout: 'stacked', auto_refresh: true, auto_refresh_minutes: 1 }), MINUTE);
+  assert.equal(refreshAfter({ card_layout: 'stacked', auto_refresh: true, auto_refresh_minutes: 5 }), 5 * MINUTE);
+});
+
+test('automatic refresh is off when unticked, and before the settings load', () => {
+  assert.equal(refreshAfter({ card_layout: 'stacked', auto_refresh: false, auto_refresh_minutes: 5 }), null);
+  assert.equal(refreshAfter(null), null);
+});
+
+test('the longest interval stays inside what a timer can wait', () => {
+  assert.ok(refreshAfter({ card_layout: 'stacked', auto_refresh: true, auto_refresh_minutes: 1440 }) <= 2 ** 31 - 1);
+});
+
+/** The focusable parts of a card in document order, which is the keyboard order. */
+const keyboardOrder = (layout) => cardColumns(layout).flat().filter((part) => part !== 'labels');
+
+test('a stacked card is one column, the open button then Move to', () => {
+  assert.deepEqual(cardColumns('stacked'), [['open', 'move']]);
+  assert.deepEqual(keyboardOrder('stacked'), ['open', 'move']);
+});
+
+test('title left puts the open button in the left column and Move to then the labels in the right', () => {
+  assert.deepEqual(cardColumns('title_left'), [['open'], ['move', 'labels']]);
+  assert.deepEqual(keyboardOrder('title_left'), ['open', 'move']);
+});
+
+test('title right puts Move to then the labels in the left column, so Move to comes first', () => {
+  assert.deepEqual(cardColumns('title_right'), [['move', 'labels'], ['open']]);
+  assert.deepEqual(keyboardOrder('title_right'), ['move', 'open']);
+});

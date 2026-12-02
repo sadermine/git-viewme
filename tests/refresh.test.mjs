@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  AUTO_REFRESH_AFTER,
   autoRefreshIn,
   begin,
   chain,
@@ -169,38 +168,58 @@ test('refreshes asked for while a chain runs refresh each load once', async () =
 const MINUTE = 60_000;
 const T = 100 * MINUTE;
 
-test('a watched view is due a refresh five minutes after its last one finished', () => {
-  assert.equal(AUTO_REFRESH_AFTER, 5 * MINUTE);
-  assert.equal(autoRefreshIn(settled(T), true, T + 4 * MINUTE), MINUTE);
-  assert.equal(autoRefreshIn(settled(T), true, T + MINUTE), 4 * MINUTE);
-  assert.equal(autoRefreshIn(settled(T), true, T + 5 * MINUTE), 0);
-  assert.equal(autoRefreshIn(settled(T), true, T + 7 * MINUTE), 0);
+const FIVE = 5 * MINUTE;
+
+test('a watched view is due a refresh one interval after its last one finished', () => {
+  assert.equal(autoRefreshIn(settled(T), true, T + 4 * MINUTE, FIVE), MINUTE);
+  assert.equal(autoRefreshIn(settled(T), true, T + MINUTE, FIVE), 4 * MINUTE);
+  assert.equal(autoRefreshIn(settled(T), true, T + 5 * MINUTE, FIVE), 0);
+  assert.equal(autoRefreshIn(settled(T), true, T + 7 * MINUTE, FIVE), 0);
+});
+
+test('a one-minute interval is due one minute after the last finished refresh', () => {
+  assert.equal(autoRefreshIn(settled(T), true, T, MINUTE), MINUTE);
+  assert.equal(autoRefreshIn(settled(T), true, T + 30_000, MINUTE), 30_000);
+  assert.equal(autoRefreshIn(settled(T), true, T + MINUTE, MINUTE), 0);
+});
+
+test('with automatic refresh off no view is ever due, even a stale one on screen', () => {
+  assert.equal(autoRefreshIn(settled(T), true, T + 60 * MINUTE, null), null);
+  assert.equal(autoRefreshIn(settled(T), true, T + 1440 * MINUTE, null), null);
+});
+
+test('a changed interval is counted from the last finished refresh', () => {
+  // Two minutes after a refresh, a five-minute wait has three left; at one minute it is due now,
+  // and at ten it has eight left.
+  assert.equal(autoRefreshIn(settled(T), true, T + 2 * MINUTE, FIVE), 3 * MINUTE);
+  assert.equal(autoRefreshIn(settled(T), true, T + 2 * MINUTE, MINUTE), 0);
+  assert.equal(autoRefreshIn(settled(T), true, T + 2 * MINUTE, 10 * MINUTE), 8 * MINUTE);
 });
 
 test('a view nobody is watching is never due a refresh', () => {
-  assert.equal(autoRefreshIn(settled(T), false, T + 7 * MINUTE), null);
+  assert.equal(autoRefreshIn(settled(T), false, T + 7 * MINUTE, FIVE), null);
 });
 
 test('a view whose refresh is running is not due another', () => {
   const running = { ...settled(T), refreshing: true };
-  assert.equal(autoRefreshIn(running, true, T + 7 * MINUTE), null);
+  assert.equal(autoRefreshIn(running, true, T + 7 * MINUTE, FIVE), null);
 });
 
 test('a view with no finished refresh is never refreshed on its own', () => {
   const loading = { refreshing: true, failure: null, finishedAt: null, succeededAt: null };
-  assert.equal(autoRefreshIn({ ...loading, refreshing: false }, true, T + 7 * MINUTE), null);
-  assert.equal(autoRefreshIn(loading, true, T + 7 * MINUTE), null);
-  assert.equal(autoRefreshIn(combine([]), true, T + 7 * MINUTE), null);
+  assert.equal(autoRefreshIn({ ...loading, refreshing: false }, true, T + 7 * MINUTE, FIVE), null);
+  assert.equal(autoRefreshIn(loading, true, T + 7 * MINUTE, FIVE), null);
+  assert.equal(autoRefreshIn(combine([]), true, T + 7 * MINUTE, FIVE), null);
 });
 
 test('a failed refresh restarts the count like a successful one', () => {
   const failed = { refreshing: false, failure: { what: 'issues', error: NETWORK }, finishedAt: T, succeededAt: T - 10 * MINUTE };
-  assert.equal(autoRefreshIn(failed, true, T + MINUTE), 4 * MINUTE);
+  assert.equal(autoRefreshIn(failed, true, T + MINUTE, FIVE), 4 * MINUTE);
 });
 
-test('a manual refresh moves the next automatic one to five minutes after it', () => {
-  assert.equal(autoRefreshIn(settled(T + 4 * MINUTE), true, T + 4 * MINUTE), 5 * MINUTE);
-  assert.equal(autoRefreshIn(settled(T + 4 * MINUTE), true, T + 9 * MINUTE), 0);
+test('a manual refresh moves the next automatic one to one interval after it', () => {
+  assert.equal(autoRefreshIn(settled(T + 4 * MINUTE), true, T + 4 * MINUTE, FIVE), 5 * MINUTE);
+  assert.equal(autoRefreshIn(settled(T + 4 * MINUTE), true, T + 9 * MINUTE, FIVE), 0);
 });
 
 test('a chain refreshed when due is not due again at once', async () => {
@@ -209,7 +228,7 @@ test('a chain refreshed when due is not due again at once', async () => {
   const file = fakeLoad('file', log, settled(T));
   const files = chain(tree, () => file);
   const due = T + 5 * MINUTE;
-  assert.equal(autoRefreshIn(files.status, true, due), 0);
+  assert.equal(autoRefreshIn(files.status, true, due, FIVE), 0);
 
   const done = files.refresh();
   tree.at = due;
@@ -219,5 +238,5 @@ test('a chain refreshed when due is not due again at once', async () => {
   file.answer();
   await done;
 
-  assert.ok(autoRefreshIn(files.status, true, due + 1_000) > 0);
+  assert.ok(autoRefreshIn(files.status, true, due + 1_000, FIVE) > 0);
 });

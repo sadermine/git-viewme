@@ -45,9 +45,88 @@ impl TryFrom<String> for ClientId {
     }
 }
 
+/// How a lane card on the Project board lays out its title and its **Move to** control.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardLayout {
+    /// The title, number and labels in the open button, with **Move to** below.
+    #[default]
+    Stacked,
+    /// Two columns: the number and title on the left, **Move to** and the labels on the right.
+    TitleLeft,
+    /// The same two columns swapped.
+    TitleRight,
+}
+
+/// Minutes between automatic refreshes of the view on screen, from 1 to 1440. The floor keeps the
+/// setting from spending the rate limit, and the ceiling keeps the interface's timer under the
+/// 2^31-1 ms a `setTimeout` accepts, past which it fires at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct RefreshMinutes(u32);
+
+impl RefreshMinutes {
+    pub const MIN: u32 = 1;
+    pub const MAX: u32 = 1440;
+
+    pub fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for RefreshMinutes {
+    fn default() -> Self {
+        Self(5)
+    }
+}
+
+impl TryFrom<u32> for RefreshMinutes {
+    type Error = String;
+
+    fn try_from(minutes: u32) -> Result<Self, Self::Error> {
+        if (Self::MIN..=Self::MAX).contains(&minutes) {
+            Ok(Self(minutes))
+        } else {
+            Err(format!(
+                "The refresh interval must be from {} to {} minutes, not {minutes}.",
+                Self::MIN,
+                Self::MAX
+            ))
+        }
+    }
+}
+
+impl From<RefreshMinutes> for u32 {
+    fn from(minutes: RefreshMinutes) -> Self {
+        minutes.0
+    }
+}
+
+/// The user's choices on the Settings page. A key missing from `settings.json`, as in a file
+/// written before these settings existed, gets its default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    pub card_layout: CardLayout,
+    pub auto_refresh: bool,
+    pub auto_refresh_minutes: RefreshMinutes,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            card_layout: CardLayout::default(),
+            auto_refresh: true,
+            auto_refresh_minutes: RefreshMinutes::default(),
+        }
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Settings {
     client_id: Option<ClientId>,
+    #[serde(flatten)]
+    preferences: Preferences,
 }
 
 /// `%APPDATA%\git-viewme` on Windows.
@@ -57,10 +136,21 @@ fn settings_dir() -> Result<PathBuf, CoreError> {
         .ok_or_else(|| CoreError::other("This system has no folder for app settings."))
 }
 
+fn parse(text: &str) -> Result<Settings, serde_json::Error> {
+    serde_json::from_str(text)
+}
+
+/// The preferences a `settings.json` holds, with the default for each one it leaves out.
+pub fn preferences_from_json(text: &str) -> Result<Preferences, CoreError> {
+    parse(text)
+        .map(|settings| settings.preferences)
+        .map_err(|error| CoreError::other(format!("The settings are not valid ({error}).")))
+}
+
 fn read(dir: &Path) -> Result<Settings, CoreError> {
     let path = dir.join(FILE);
     match fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|error| {
+        Ok(text) => parse(&text).map_err(|error| {
             CoreError::other(format!(
                 "{} is not valid ({error}). Fix it or delete it.",
                 path.display()
@@ -89,17 +179,35 @@ pub fn client_id() -> Result<Option<ClientId>, CoreError> {
     Ok(read(&settings_dir()?)?.client_id)
 }
 
-/// Settings holds the client ID alone, so this writes the whole file. That also replaces a file
-/// that no longer parses, which would otherwise block the user from entering a new ID.
+/// Keeps the saved preferences. A file that cannot be read is replaced, with default preferences,
+/// because otherwise a broken file would block the user from entering a new ID.
 pub fn save_client_id(raw: &str) -> Result<ClientId, CoreError> {
+    save_client_id_in(&settings_dir()?, raw)
+}
+
+fn save_client_id_in(dir: &Path, raw: &str) -> Result<ClientId, CoreError> {
     let client_id = ClientId::parse(raw)?;
-    write(
-        &settings_dir()?,
-        &Settings {
-            client_id: Some(client_id.clone()),
-        },
-    )?;
+    let mut settings = read(dir).unwrap_or_default();
+    settings.client_id = Some(client_id.clone());
+    write(dir, &settings)?;
     Ok(client_id)
+}
+
+pub fn preferences() -> Result<Preferences, CoreError> {
+    Ok(read(&settings_dir()?)?.preferences)
+}
+
+/// Keeps the saved client ID. A file that cannot be read is an error and is left as it is, so
+/// saving a preference never drops the client ID.
+pub fn save_preferences(preferences: Preferences) -> Result<Preferences, CoreError> {
+    save_preferences_in(&settings_dir()?, preferences)
+}
+
+fn save_preferences_in(dir: &Path, preferences: Preferences) -> Result<Preferences, CoreError> {
+    let mut settings = read(dir)?;
+    settings.preferences = preferences;
+    write(dir, &settings)?;
+    Ok(preferences)
 }
 
 #[cfg(test)]
@@ -116,7 +224,61 @@ mod tests {
     fn with_id(id: &str) -> Settings {
         Settings {
             client_id: Some(ClientId::parse(id).unwrap()),
+            preferences: Preferences::default(),
         }
+    }
+
+    fn chosen() -> Preferences {
+        Preferences {
+            card_layout: CardLayout::TitleRight,
+            auto_refresh: false,
+            auto_refresh_minutes: RefreshMinutes::try_from(12).unwrap(),
+        }
+    }
+
+    #[test]
+    fn save_client_id_keeps_the_preferences() {
+        let dir = temp_dir("client-id-keeps");
+        save_preferences_in(&dir, chosen()).unwrap();
+
+        save_client_id_in(&dir, "Ov23liTestClient").unwrap();
+
+        let settings = read(&dir).unwrap();
+        assert_eq!(settings.preferences, chosen());
+        assert_eq!(settings.client_id, with_id("Ov23liTestClient").client_id);
+    }
+
+    #[test]
+    fn save_preferences_keeps_the_client_id() {
+        let dir = temp_dir("preferences-keep");
+        save_client_id_in(&dir, "Ov23liTestClient").unwrap();
+
+        save_preferences_in(&dir, chosen()).unwrap();
+
+        let settings = read(&dir).unwrap();
+        assert_eq!(settings.client_id, with_id("Ov23liTestClient").client_id);
+        assert_eq!(settings.preferences, chosen());
+    }
+
+    #[test]
+    fn save_client_id_replaces_a_file_that_does_not_parse() {
+        let dir = temp_dir("client-id-replaces");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILE), "{ not json").unwrap();
+
+        save_client_id_in(&dir, "Ov23liTestClient").unwrap();
+
+        assert_eq!(read(&dir).unwrap(), with_id("Ov23liTestClient"));
+    }
+
+    #[test]
+    fn save_preferences_refuses_a_file_that_does_not_parse_and_leaves_it() {
+        let dir = temp_dir("preferences-refuses");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILE), "{ not json").unwrap();
+
+        assert!(save_preferences_in(&dir, chosen()).is_err());
+        assert_eq!(fs::read_to_string(dir.join(FILE)).unwrap(), "{ not json");
     }
 
     #[test]

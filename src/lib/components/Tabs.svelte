@@ -12,7 +12,7 @@
   }
 </script>
 
-<div class="tabs" role="tablist" aria-label="Open repositories">
+<div class="tabs" role="tablist" aria-label="Open tabs">
   {#each workspace.openTabs as ref (repoKey(ref))}
     <div
       class="tab"
@@ -28,6 +28,25 @@
       <button class="close" aria-label="Close {ref.name}" title="Close" onclick={() => workspace.close(ref)}>×</button>
     </div>
   {/each}
+  {#if workspace.settings !== 'closed'}
+    <div
+      class="tab"
+      class:active={workspace.settings === 'active'}
+      role="presentation"
+      onauxclick={(event) => {
+        if (event.button === 1) {
+          event.preventDefault();
+          workspace.closeSettings();
+        }
+      }}
+      onmousedown={(event) => event.button === 1 && event.preventDefault()}
+    >
+      <button class="label" role="tab" aria-selected={workspace.settings === 'active'} onclick={() => workspace.openSettings()}>
+        Settings
+      </button>
+      <button class="close" aria-label="Close Settings" title="Close" onclick={() => workspace.closeSettings()}>×</button>
+    </div>
+  {/if}
 </div>
 
 <style>

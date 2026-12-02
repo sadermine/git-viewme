@@ -3,7 +3,7 @@
 
 use git_viewme_core::{
     Board, CardMove, ClientId, CoreError, DevicePrompt, FileContent, GitHub, Issue, IssueState,
-    ProjectRef, PullRequest, PullRequestState, Repo, RepoRef, TreeEntry,
+    Preferences, ProjectRef, PullRequest, PullRequestState, Repo, RepoRef, TreeEntry,
 };
 use tauri::State;
 use tauri::ipc::Channel;
@@ -21,6 +21,16 @@ fn client_id() -> Result<Option<ClientId>, CoreError> {
 #[tauri::command]
 fn save_client_id(client_id: String) -> Result<ClientId, CoreError> {
     git_viewme_core::save_client_id(&client_id)
+}
+
+#[tauri::command]
+fn preferences() -> Result<Preferences, CoreError> {
+    git_viewme_core::preferences()
+}
+
+#[tauri::command]
+fn save_preferences(preferences: Preferences) -> Result<Preferences, CoreError> {
+    git_viewme_core::save_preferences(preferences)
 }
 
 #[tauri::command]
@@ -103,6 +113,8 @@ pub fn run() {
             signed_in,
             client_id,
             save_client_id,
+            preferences,
+            save_preferences,
             sign_in,
             sign_out,
             list_repos,

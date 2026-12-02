@@ -23,6 +23,8 @@
   import UpNextPanel from '#lib/components/UpNextPanel.svelte';
   import { describeError } from '#lib/errors.ts';
   import { Load, session } from '#lib/session.svelte.ts';
+  import { settings } from '#lib/settings.svelte.ts';
+  import { cardColumns } from '#lib/settings.ts';
   import type { Board, Card, Column, CoreError } from '#lib/types.ts';
   import type { ViewProps } from '#lib/views.ts';
 
@@ -302,6 +304,15 @@
   {/if}
 {/snippet}
 
+{#snippet labels(card: Card, free: boolean)}
+  {#if card.labels.length > 0 || free}
+    <span class="labels">
+      {#if free}<span class="pill ok">✓ No blockers</span>{/if}
+      {#each card.labels as label (label)}<span class="label">{label}</span>{/each}
+    </span>
+  {/if}
+{/snippet}
+
 {#snippet cardView(
   value: Board,
   targets: Column[],
@@ -318,6 +329,7 @@
   {@const blocker = readiness && near.blockers.has(card.item_id)}
   {@const waiting = readiness && near.waiting.has(card.item_id)}
   {@const free = readiness && kind === 'backlog' && left.length === 0}
+  {@const columns = cardColumns(settings.preferences?.card_layout ?? 'stacked')}
   <article
     class="card"
     data-card={card.item_id}
@@ -344,16 +356,33 @@
     {:else if waiting}
       <span class="tag">waits on {selectedName}</span>
     {/if}
-    <button class="open" title={card.url} onclick={() => api.openExternal(card.url)}>
-      <span class="title">{card.title}</span>
-      {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
-      {#if card.labels.length > 0 || free}
-        <span class="labels">
-          {#if free}<span class="pill ok">✓ No blockers</span>{/if}
-          {#each card.labels as label (label)}<span class="label">{label}</span>{/each}
-        </span>
-      {/if}
-    </button>
+    {#if columns.length === 1}
+      <button class="open" title={card.url} onclick={() => api.openExternal(card.url)}>
+        <span class="title">{card.title}</span>
+        {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
+        {@render labels(card, free)}
+      </button>
+    {:else}
+      <!-- The parts render in cardColumns' order, so Tab follows what is on screen. -->
+      <div class="sides">
+        {#each columns as parts, index (index)}
+          <div class="part" class:main={parts.includes('open')}>
+            {#each parts as part (part)}
+              {#if part === 'open'}
+                <button class="open" title={card.url} onclick={() => api.openExternal(card.url)}>
+                  {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
+                  <span class="title">{card.title}</span>
+                </button>
+              {:else if part === 'move'}
+                {@render moveControl(value, targets, card)}
+              {:else}
+                {@render labels(card, free)}
+              {/if}
+            {/each}
+          </div>
+        {/each}
+      </div>
+    {/if}
     {#if readiness}
       {#if card.parent !== null || left.length > 0 || unblocked.length > 0}
         <ul class="links">
@@ -373,7 +402,9 @@
         </ul>
       {/if}
     {/if}
-    {@render moveControl(value, targets, card)}
+    {#if columns.length === 1}
+      {@render moveControl(value, targets, card)}
+    {/if}
   </article>
 {/snippet}
 
@@ -705,7 +736,9 @@
     border-color: color-mix(in srgb, var(--border) var(--fade), transparent);
   }
   .card.held > .open,
-  .card.held > .links {
+  .card.held > .links,
+  .card.held .part > .open,
+  .card.held .part > .labels {
     opacity: var(--fade);
   }
   .card.selected {
@@ -868,6 +901,32 @@
   }
   .move {
     padding: 0 8px 8px;
+  }
+  /* A side-by-side card: the title column takes the larger share, and each column keeps the
+     order cardColumns gives it, which is also the keyboard order. */
+  .sides {
+    display: flex;
+    min-width: 0;
+  }
+  .part {
+    flex: 2 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 8px;
+  }
+  .part.main {
+    flex: 3 1 0;
+    align-items: stretch;
+    padding: 0;
+  }
+  .part .move {
+    padding: 0;
+  }
+  .part .open {
+    overflow-wrap: anywhere;
   }
   .move-button {
     border: 1px solid var(--border);
