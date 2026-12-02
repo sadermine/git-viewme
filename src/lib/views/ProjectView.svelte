@@ -19,6 +19,7 @@
   } from '#lib/board.ts';
   import LoadView from '#lib/components/LoadView.svelte';
   import Notice from '#lib/components/Notice.svelte';
+  import GraphView from '#lib/components/GraphView.svelte';
   import UpNextPanel from '#lib/components/UpNextPanel.svelte';
   import { describeError } from '#lib/errors.ts';
   import { Load, session } from '#lib/session.svelte.ts';
@@ -53,14 +54,21 @@
   const MODES = [
     { id: 'lanes', label: 'Lanes' },
     { id: 'readiness', label: 'Readiness' },
+    { id: 'graph', label: 'Graph' },
   ] as const;
   // Lasts while the tab is open, since RepoTab keeps a shown view mounted; not saved across restarts.
-  let mode = $state<'lanes' | 'readiness'>('lanes');
+  let mode = $state<'lanes' | 'readiness' | 'graph'>('lanes');
   /** Whether Readiness shows the Up next panel. Kept here, beside `mode` and outside the load's
    *  snippet, so a refresh does not reset it. */
   let upNextShown = $state(true);
+  /** Whether the Graph shows its list of cards with no blocked-by links. Kept here for the same
+   *  reason as `upNextShown`. */
+  let looseShown = $state(true);
+  /** Whether the Graph draws the cards in lanes named Done. Off when the view opens, and kept here
+   *  for the same reason as `upNextShown`. */
+  let doneShown = $state(false);
   /** The lanes the user has folded or opened in each mode, by lane key, so switching modes keeps
-   *  each mode's own. Lasts while the view is mounted. */
+   *  each mode's own. Lasts while the view is mounted. The Graph folds no lane. */
   const flipped = { lanes: new SvelteSet<string>(), readiness: new SvelteSet<string>() };
   /** The card whose links the Readiness view outlines. */
   let selected = $state<string | null>(null);
@@ -124,6 +132,7 @@
   /** Folds or opens a lane in the current mode, then focuses the lane's other control, so the
    *  focus does not drop to the page with the button that was pressed. */
   async function toggle(column: Column) {
+    if (mode === 'graph') return;
     const key = laneKey(column);
     const set = flipped[mode];
     if (set.has(key)) set.delete(key);
@@ -149,18 +158,19 @@
     root?.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
-  /** The card whose move gave a strip its focus, if any. */
+  /** The card whose move gave a strip, or the Graph's Show Done toggle, its focus, if any. */
   let stripFocusFor: string | null = null;
 
   /** Focuses the card's Move to button or, when the card has no lane left to go to and so no
    *  button, its open button, unless the user has since focused something else. A card moved into
-   *  a lane folded to a strip is not on screen, so that lane's strip button takes the focus, and
-   *  gives it back to the card when a refused move puts the card back on screen. A strip the user
-   *  focused is something else, so only the strip focus given for this card is taken back. */
+   *  a lane folded to a strip, or to Done while the Graph hides Done cards, is not on screen, so
+   *  that lane's strip button, or the Graph's Show Done toggle, takes the focus, and gives it back
+   *  to the card when a refused move puts the card back on screen. A strip or toggle the user
+   *  focused is something else, so only the stand-in focus given for this card is taken back. */
   async function focusCard(itemId: string) {
     await tick();
     const active = document.activeElement;
-    if (active !== null && active !== document.body && !(active.hasAttribute('data-strip') && stripFocusFor === itemId)) return;
+    if (active !== null && active !== document.body && !((active.hasAttribute('data-strip') || active.hasAttribute('data-done-toggle')) && stripFocusFor === itemId)) return;
     if (root === null) return;
     const card = root.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`);
     if (card === null) {
@@ -168,7 +178,8 @@
       const lane = value === null ? undefined : laneOf(value, itemId);
       if (lane === undefined) return;
       stripFocusFor = itemId;
-      root.querySelector<HTMLElement>(`[data-strip="${CSS.escape(laneKey(lane))}"]`)?.focus();
+      // Only one mode is mounted: the lanes have strips and no toggle, the Graph a toggle and no strip.
+      (root.querySelector<HTMLElement>(`[data-strip="${CSS.escape(laneKey(lane))}"]`) ?? root.querySelector<HTMLElement>('[data-done-toggle]'))?.focus();
       return;
     }
     stripFocusFor = null;
@@ -251,6 +262,46 @@
   </svg>
 {/snippet}
 
+{#snippet moveControl(value: Board, targets: Column[], card: Card)}
+  {@const busy = pending[card.item_id] !== undefined}
+  {#if targets.length > 0 || busy}
+    <div class="move" onfocusout={leaveMenu}>
+      <button
+        class="move-button"
+        data-move={card.item_id}
+        aria-haspopup="menu"
+        aria-expanded={menuFor === card.item_id}
+        aria-disabled={busy}
+        onclick={() => {
+          if (!busy) menuFor = menuFor === card.item_id ? null : card.item_id;
+        }}
+      >
+        {busy ? 'Moving…' : 'Move to'}
+      </button>
+      {#if menuFor === card.item_id}
+        <div
+          class="menu"
+          role="menu"
+          tabindex="-1"
+          aria-label="Move {card.title} to"
+          {@attach focusFirstItem}
+          onkeydown={(event) => menuKey(event, card.item_id)}
+        >
+          {#each targets as target (target.option_id)}
+            <button
+              role="menuitem"
+              onclick={() => {
+                menuFor = null;
+                void move(value, card.item_id, target, true);
+              }}>{target.name}</button
+            >
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet cardView(
   value: Board,
   targets: Column[],
@@ -322,42 +373,7 @@
         </ul>
       {/if}
     {/if}
-    {#if targets.length > 0 || busy}
-      <div class="move" onfocusout={leaveMenu}>
-        <button
-          class="move-button"
-          data-move={card.item_id}
-          aria-haspopup="menu"
-          aria-expanded={menuFor === card.item_id}
-          aria-disabled={busy}
-          onclick={() => {
-            if (!busy) menuFor = menuFor === card.item_id ? null : card.item_id;
-          }}
-        >
-          {busy ? 'Moving…' : 'Move to'}
-        </button>
-        {#if menuFor === card.item_id}
-          <div
-            class="menu"
-            role="menu"
-            tabindex="-1"
-            aria-label="Move {card.title} to"
-            {@attach focusFirstItem}
-            onkeydown={(event) => menuKey(event, card.item_id)}
-          >
-            {#each targets as target (target.option_id)}
-              <button
-                role="menuitem"
-                onclick={() => {
-                  menuFor = null;
-                  void move(value, card.item_id, target, true);
-                }}>{target.name}</button
-              >
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/if}
+    {@render moveControl(value, targets, card)}
   </article>
 {/snippet}
 
@@ -401,6 +417,22 @@
         {/if}
         {#if value.columns.length === 0}
           <Notice title="This project has no items." />
+        {:else if mode === 'graph'}
+          <GraphView
+            board={value}
+            {pending}
+            bind:looseShown
+            {doneShown}
+            onDoneToggle={() => {
+              doneShown = !doneShown;
+              stripFocusFor = null;
+            }}
+          >
+            {#snippet control(card: Card)}
+              {@const lane = laneOf(value, card.item_id)}
+              {@render moveControl(value, lane === undefined ? [] : moveTargets(value, lane), card)}
+            {/snippet}
+          </GraphView>
         {:else}
           {@const readiness = mode === 'readiness'}
           {@const waits = readiness ? waitingOn(value) : new Map<string, Card[]>()}
