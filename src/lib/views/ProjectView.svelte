@@ -19,6 +19,7 @@
   } from '#lib/board.ts';
   import LoadView from '#lib/components/LoadView.svelte';
   import Notice from '#lib/components/Notice.svelte';
+  import UpNextPanel from '#lib/components/UpNextPanel.svelte';
   import { describeError } from '#lib/errors.ts';
   import { Load, session } from '#lib/session.svelte.ts';
   import type { Board, Card, Column, CoreError } from '#lib/types.ts';
@@ -55,6 +56,9 @@
   ] as const;
   // Lasts while the tab is open, since RepoTab keeps a shown view mounted; not saved across restarts.
   let mode = $state<'lanes' | 'readiness'>('lanes');
+  /** Whether Readiness shows the Up next panel. Kept here, beside `mode` and outside the load's
+   *  snippet, so a refresh does not reset it. */
+  let upNextShown = $state(true);
   /** The lanes the user has folded or opened in each mode, by lane key, so switching modes keeps
    *  each mode's own. Lasts while the view is mounted. */
   const flipped = { lanes: new SvelteSet<string>(), readiness: new SvelteSet<string>() };
@@ -128,6 +132,21 @@
     await tick();
     const selector = `[data-strip="${CSS.escape(key)}"], [data-fold="${CSS.escape(key)}"]`;
     root?.querySelector<HTMLElement>(selector)?.focus();
+  }
+
+  /** Selects a card picked in the Up next panel and scrolls it into view, opening its lane when the
+   *  lane is folded. Focus stays on the panel row. */
+  async function pick(value: Board, itemId: string) {
+    selected = itemId;
+    const lane = laneOf(value, itemId);
+    if (lane !== undefined && isFolded(true, lane, flipped.readiness)) {
+      const key = laneKey(lane);
+      if (flipped.readiness.has(key)) flipped.readiness.delete(key);
+      else flipped.readiness.add(key);
+      stripFocusFor = null;
+    }
+    await tick();
+    root?.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   /** The card whose move gave a strip its focus, if any. */
@@ -352,6 +371,9 @@
       <div class="project" bind:this={root}>
         <div class="toolbar">
           {#if project !== null}<h2 class="project-title">{project.title}</h2>{/if}
+          {#if mode === 'readiness'}
+            <button class="toggle" aria-pressed={upNextShown} onclick={() => (upNextShown = !upNextShown)}>Up next</button>
+          {/if}
           <div class="modes" role="group" aria-label="Board view">
             {#each MODES as option (option.id)}
               <button class:on={mode === option.id} aria-pressed={mode === option.id} onclick={() => (mode = option.id)}>
@@ -385,81 +407,86 @@
           {@const near = related(value, readiness ? selected : null)}
           {@const chosen = selected === null ? undefined : laneOf(value, selected)?.cards.find((each) => each.item_id === selected)}
           {@const selectedName = chosen === undefined ? '' : chosen.number === null ? chosen.title : `#${chosen.number}`}
-          <div class="board">
-            {#each value.columns as column (laneKey(column))}
-              {@const targets = moveTargets(value, column)}
-              {@const kind = laneKind(column)}
-              {#if isFolded(readiness, column, flipped[mode])}
-                {@const inside = (ids: Set<string>) => column.cards.some((each) => ids.has(each.item_id))}
-                {@const blocker = readiness && inside(near.blockers)}
-                <section
-                  class="column strip"
-                  class:target={dropTarget === column}
-                  class:blocker
-                  class:waiting={readiness &&
-                    !blocker &&
-                    column.cards.some((each) => near.waiting.has(each.item_id) || each.item_id === selected)}
-                  aria-label={column.name}
-                  ondragover={(event) => dragOver(event, column)}
-                  ondragleave={(event) => dragLeave(event, column)}
-                  ondrop={(event) => drop(event, value, column)}
-                >
-                  <button
-                    data-strip={laneKey(column)}
-                    aria-expanded="false"
-                    aria-label="Expand {column.name} · {column.cards.length}"
-                    title="Expand {column.name}"
-                    onclick={() => toggle(column)}
+          <div class="board-row">
+            {#if readiness && upNextShown}
+              <UpNextPanel board={value} {selected} onpick={(itemId) => pick(value, itemId)} />
+            {/if}
+            <div class="board">
+              {#each value.columns as column (laneKey(column))}
+                {@const targets = moveTargets(value, column)}
+                {@const kind = laneKind(column)}
+                {#if isFolded(readiness, column, flipped[mode])}
+                  {@const inside = (ids: Set<string>) => column.cards.some((each) => ids.has(each.item_id))}
+                  {@const blocker = readiness && inside(near.blockers)}
+                  <section
+                    class="column strip"
+                    class:target={dropTarget === column}
+                    class:blocker
+                    class:waiting={readiness &&
+                      !blocker &&
+                      column.cards.some((each) => near.waiting.has(each.item_id) || each.item_id === selected)}
+                    aria-label={column.name}
+                    ondragover={(event) => dragOver(event, column)}
+                    ondragleave={(event) => dragLeave(event, column)}
+                    ondrop={(event) => drop(event, value, column)}
                   >
-                    {@render chevron(true)}
-                    <span>{column.name} · {column.cards.length}</span>
-                  </button>
-                </section>
-              {:else}
-                <section
-                  class="column"
-                  class:readiness
-                  class:target={dropTarget === column}
-                  aria-label={column.name}
-                  ondragover={(event) => dragOver(event, column)}
-                  ondragleave={(event) => dragLeave(event, column)}
-                  ondrop={(event) => drop(event, value, column)}
-                >
-                  <header>
                     <button
-                      class="fold"
-                      data-fold={laneKey(column)}
-                      aria-expanded="true"
-                      aria-label="Collapse {column.name}"
-                      title="Collapse {column.name}"
+                      data-strip={laneKey(column)}
+                      aria-expanded="false"
+                      aria-label="Expand {column.name} · {column.cards.length}"
+                      title="Expand {column.name}"
                       onclick={() => toggle(column)}
                     >
-                      {@render chevron(false)}
+                      {@render chevron(true)}
+                      <span>{column.name} · {column.cards.length}</span>
                     </button>
-                    <span class="name">{column.name}</span>
-                    <span class="count">{column.cards.length}</span>
-                  </header>
-                  <div class="cards">
-                    {#if readiness}
-                      {#each sections(value, column) as section (section.name ?? '')}
-                        {#if section.name !== null}
-                          <h3 class="section" class:go={section.name === 'Can start'} class:hold={section.name === 'Waiting'}>
-                            {section.name} · {section.cards.length}
-                          </h3>
-                        {/if}
-                        {#each section.cards as card (card.item_id)}
+                  </section>
+                {:else}
+                  <section
+                    class="column"
+                    class:readiness
+                    class:target={dropTarget === column}
+                    aria-label={column.name}
+                    ondragover={(event) => dragOver(event, column)}
+                    ondragleave={(event) => dragLeave(event, column)}
+                    ondrop={(event) => drop(event, value, column)}
+                  >
+                    <header>
+                      <button
+                        class="fold"
+                        data-fold={laneKey(column)}
+                        aria-expanded="true"
+                        aria-label="Collapse {column.name}"
+                        title="Collapse {column.name}"
+                        onclick={() => toggle(column)}
+                      >
+                        {@render chevron(false)}
+                      </button>
+                      <span class="name">{column.name}</span>
+                      <span class="count">{column.cards.length}</span>
+                    </header>
+                    <div class="cards">
+                      {#if readiness}
+                        {#each sections(value, column) as section (section.name ?? '')}
+                          {#if section.name !== null}
+                            <h3 class="section" class:go={section.name === 'Can start'} class:hold={section.name === 'Waiting'}>
+                              {section.name} · {section.cards.length}
+                            </h3>
+                          {/if}
+                          {#each section.cards as card (card.item_id)}
+                            {@render cardView(value, targets, card, kind, waits, near, selectedName)}
+                          {/each}
+                        {/each}
+                      {:else}
+                        {#each column.cards as card (card.item_id)}
                           {@render cardView(value, targets, card, kind, waits, near, selectedName)}
                         {/each}
-                      {/each}
-                    {:else}
-                      {#each column.cards as card (card.item_id)}
-                        {@render cardView(value, targets, card, kind, waits, near, selectedName)}
-                      {/each}
-                    {/if}
-                  </div>
-                </section>
-              {/if}
-            {/each}
+                      {/if}
+                    </div>
+                  </section>
+                {/if}
+              {/each}
+            </div>
           </div>
         {/if}
       </div>
@@ -491,6 +518,30 @@
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .toggle {
+    flex: none;
+    margin-left: auto;
+    padding: 2px 12px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text-muted);
+  }
+  .toggle:hover {
+    background: var(--bg-hover);
+  }
+  .toggle[aria-pressed='true'] {
+    background: var(--bg-selected);
+    color: var(--text);
+  }
+  .toggle + .modes {
+    margin-left: 0;
+  }
+  .board-row {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
   }
   .modes {
     display: inline-flex;
