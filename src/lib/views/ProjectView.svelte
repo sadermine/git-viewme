@@ -554,11 +554,20 @@
   .card.start {
     border-left: 3px solid var(--ok);
   }
+  /* A held card fades as a whole, as the mockup on #79 shows, below 4.5:1 on purpose. The
+     background and border fade by mixing with transparent, and the contents by opacity, so the
+     ring and its tag on the card itself stay at full strength. Move to is a control and does not
+     fade. */
   .card.held {
-    background: var(--bg-dim);
+    --fade: 62%;
+    background: color-mix(in srgb, var(--bg) var(--fade), transparent);
   }
-  .card.held .title {
-    color: var(--text-muted);
+  .card.held:not(:hover, :focus-within) {
+    border-color: color-mix(in srgb, var(--border) var(--fade), transparent);
+  }
+  .card.held > .open,
+  .card.held > .links {
+    opacity: var(--fade);
   }
   .card.selected {
     outline: 2px solid var(--accent);

@@ -17,7 +17,6 @@
   --bg-ok: #dff3e4;
   --warn: #8a5a00;
   --bg-warn: #fbefd0;
-  --bg-dim: #f9fafb;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -38,7 +37,6 @@
     --bg-ok: #1b3a26;
     --warn: #f0b849;
     --bg-warn: #40300f;
-    --bg-dim: #212327;
   }
 }
 
