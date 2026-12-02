@@ -315,3 +315,26 @@ test('couldBeReady_lists_backlog_cards_with_no_blocker_left_only', () => {
   blockedBy(shown, 'held', link(2, 'open', 'p'));
   assert.deepEqual(ids(couldBeReady(shown)), ['free', 'cleared']);
 });
+
+test('upNext_a_done_card_blocked_by_a_ready_card_is_not_counted', () => {
+  const shown = tag(blockedBy(board({ Ready: ['a', 'b'], Done: ['nine'] }), 'nine', link(2, 'open', 'b')), 'nine', 9);
+  const ranked = upNext(shown);
+  assert.deepEqual(
+    ranked.map((pick) => pick.card.item_id),
+    ['a', 'b'],
+  );
+  assert.deepEqual(ranked.map(pickReason), ['Top of Ready', 'Top of Ready']);
+  assert.deepEqual(unblocks(shown, shown.columns[0].cards[1]), []);
+});
+
+test('unblocks_a_card_in_ready_backlog_or_in_progress_still_counts', () => {
+  const shown = board({ Backlog: ['k'], Ready: ['b', 'r'], 'In progress': ['p'], Done: ['d'] });
+  for (const id of ['r', 'k', 'p', 'd']) blockedBy(shown, id, link(2, 'open', 'b'));
+  assert.deepEqual(ids(unblocks(shown, shown.columns[1].cards[0])), ['k', 'r', 'p']);
+});
+
+test('related_a_done_card_has_no_blockers_and_waits_on_nothing', () => {
+  const shown = blockedBy(board({ Ready: ['a', 'b'], Done: ['nine'] }), 'nine', link(2, 'open', 'b'));
+  assert.deepEqual(groups(related(shown, 'nine')), { blockers: [], waiting: [] });
+  assert.deepEqual(groups(related(shown, 'b')), { blockers: [], waiting: [] });
+});

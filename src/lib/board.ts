@@ -70,8 +70,11 @@ function cleared(board: Board, link: IssueLink): boolean {
   return lane !== undefined && laneKind(lane) === 'done';
 }
 
-/** The blockers that still make `card` wait. Only blocked-by links count, never the parent. */
+/** The blockers that still make `card` wait. Only blocked-by links count, never the parent. A card
+ *  in a Done lane waits on nothing, so no blocker counts it among the cards it unblocks. */
 export function blockersLeft(board: Board, card: Card): IssueLink[] {
+  const lane = laneOf(board, card.item_id);
+  if (lane !== undefined && laneKind(lane) === 'done') return [];
   return card.blocked_by.filter((link) => !cleared(board, link));
 }
 
