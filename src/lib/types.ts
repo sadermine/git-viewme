@@ -21,7 +21,20 @@ export type FileContent =
   | { kind: 'binary'; size: number }
   | { kind: 'too_large'; size: number };
 
-export type Card = { item_id: string; title: string; number: number | null; url: string; labels: string[] };
+/** An issue a card's issue is linked to. `item_id` is its card on the board, or null when it is
+ *  not on it; its lane is read from that card, never stored here. */
+export type IssueLink = { number: number; title: string; state: IssueState; repository: string; item_id: string | null };
+
+/** `parent` is null and `blocked_by` empty for a pull request or a draft. */
+export type Card = {
+  item_id: string;
+  title: string;
+  number: number | null;
+  url: string;
+  labels: string[];
+  parent: IssueLink | null;
+  blocked_by: IssueLink[];
+};
 
 /** `option_id` is null for the app's own lane of items with no status. */
 export type Column = { name: string; option_id: string | null; cards: Card[] };

@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{Board, Card, CardMove, Column, CoreError, GitHub, ProjectRef};
+use crate::{Board, Card, CardMove, Column, CoreError, GitHub, IssueLink, IssueState, ProjectRef};
 
 /// The app's own column, for items with no status or every item when the project has no
 /// `Status` field.
@@ -27,7 +29,12 @@ query($owner: String!, $number: Int!, $after: String) {
             fullDatabaseId
             fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } }
             content {
-              ... on Issue { title number url labels(first: 20) { nodes { name } } }
+              ... on Issue {
+                title number url labels(first: 20) { nodes { name } }
+                id state
+                parent { ...Link }
+                blockedBy(first: 50) { nodes { ...Link } }
+              }
               ... on PullRequest { title number url labels(first: 20) { nodes { name } } }
               ... on DraftIssue { title }
             }
@@ -36,7 +43,9 @@ query($owner: String!, $number: Int!, $after: String) {
       }
     }
   }
-}"#;
+}
+
+fragment Link on Issue { id number title state repository { nameWithOwner } }"#;
 
 const SET_STATUS: &str = r#"
 mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
@@ -82,11 +91,15 @@ pub fn card_move_request(card_move: &CardMove) -> Value {
 /// options can share a name. The app's column is "No status", or "Status not set" when an option
 /// is already named "No status".
 /// Archived items are left out, as on GitHub's board.
+/// Each parent and blocker gets the item ID of its card, found by issue node ID once every page is
+/// read, never by number, because two repositories on one project can share a number.
 pub fn board_from_pages<'a>(pages: impl IntoIterator<Item = &'a str>) -> Result<Board, CoreError> {
     let mut statuses: Option<Vec<StatusOption>> = None;
     let mut ids: Option<(String, Option<String>)> = None;
     let mut no_status = Vec::new();
     let mut by_status: Vec<Vec<Card>> = Vec::new();
+    // Issue node ID to the item ID of its card.
+    let mut items = HashMap::new();
     for page in pages {
         let page: Page = serde_json::from_str(page).map_err(|error| {
             CoreError::other(format!("GitHub sent an unexpected project: {error}"))
@@ -113,6 +126,9 @@ pub fn board_from_pages<'a>(pages: impl IntoIterator<Item = &'a str>) -> Result<
             .filter(|item| !item.is_archived)
         {
             let status = item.field_value_by_name.and_then(|value| value.option_id);
+            if let Some(issue_id) = item.content.as_ref().and_then(|content| content.id.clone()) {
+                items.insert(issue_id, item.id.clone());
+            }
             let card = card(item.id, item.content, item.full_database_id, &project.url);
             match status.and_then(|id| options.iter().position(|option| option.id == id)) {
                 Some(index) => by_status[index].push(card),
@@ -122,6 +138,12 @@ pub fn board_from_pages<'a>(pages: impl IntoIterator<Item = &'a str>) -> Result<
     }
     let (project_id, status_field_id) = ids.ok_or(CoreError::NotFound)?;
     let options = statuses.unwrap_or_default();
+    // Until here each link's `item_id` holds its issue's node ID.
+    for card in by_status.iter_mut().chain([&mut no_status]).flatten() {
+        for link in card.parent.iter_mut().chain(&mut card.blocked_by) {
+            link.item_id = link.item_id.take().and_then(|id| items.get(&id).cloned());
+        }
+    }
     let mut columns = Vec::with_capacity(options.len() + 1);
     if !no_status.is_empty() {
         let taken = options
@@ -167,6 +189,9 @@ fn card(
             number: Some(number),
             url: Some(url),
             labels,
+            parent,
+            blocked_by,
+            ..
         }) => Card {
             item_id,
             title,
@@ -175,6 +200,18 @@ fn card(
             labels: labels
                 .map(|labels| labels.nodes.into_iter().map(|label| label.name).collect())
                 .unwrap_or_default(),
+            parent: parent.map(Link::into_issue_link),
+            // GitHub sends `null` for a blocker the user may not read.
+            blocked_by: blocked_by
+                .map(|links| {
+                    links
+                        .nodes
+                        .into_iter()
+                        .flatten()
+                        .map(Link::into_issue_link)
+                        .collect()
+                })
+                .unwrap_or_default(),
         },
         Some(Content { title, .. }) => Card {
             item_id,
@@ -182,6 +219,8 @@ fn card(
             number: None,
             url: draft_url(),
             labels: Vec::new(),
+            parent: None,
+            blocked_by: Vec::new(),
         },
         // GitHub sends no content for an item the user may not see.
         None => Card {
@@ -190,6 +229,8 @@ fn card(
             number: None,
             url: draft_url(),
             labels: Vec::new(),
+            parent: None,
+            blocked_by: Vec::new(),
         },
     }
 }
@@ -253,11 +294,61 @@ struct StatusValue {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Content {
+    /// The issue's node ID. `None` for a pull request or a draft.
+    id: Option<String>,
     title: String,
     number: Option<u32>,
     url: Option<String>,
     labels: Option<Labels>,
+    parent: Option<Link>,
+    blocked_by: Option<Links>,
+}
+
+#[derive(Deserialize)]
+struct Links {
+    nodes: Vec<Option<Link>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Link {
+    id: String,
+    number: u32,
+    title: String,
+    state: LinkState,
+    repository: Repository,
+}
+
+impl Link {
+    /// The link with its issue's node ID in `item_id`, which `board_from_pages` swaps for the
+    /// item ID of its card once every page is read.
+    fn into_issue_link(self) -> IssueLink {
+        IssueLink {
+            number: self.number,
+            title: self.title,
+            state: match self.state {
+                LinkState::Open => IssueState::Open,
+                LinkState::Closed => IssueState::Closed,
+            },
+            repository: self.repository.name_with_owner,
+            item_id: Some(self.id),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum LinkState {
+    Open,
+    Closed,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Repository {
+    name_with_owner: String,
 }
 
 #[derive(Deserialize)]

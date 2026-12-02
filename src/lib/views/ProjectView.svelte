@@ -1,12 +1,24 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import * as api from '#lib/api.ts';
-  import { moveTargets, placeCard, withPendingMoves } from '#lib/board.ts';
+  import {
+    blockersLeft,
+    laneKind,
+    laneOf,
+    moveTargets,
+    placeCard,
+    related,
+    sections,
+    waitingOn,
+    withPendingMoves,
+    type LaneKind,
+    type Related,
+  } from '#lib/board.ts';
   import LoadView from '#lib/components/LoadView.svelte';
   import Notice from '#lib/components/Notice.svelte';
   import { describeError } from '#lib/errors.ts';
   import { Load, session } from '#lib/session.svelte.ts';
-  import type { Board, Column, CoreError } from '#lib/types.ts';
+  import type { Board, Card, Column, CoreError } from '#lib/types.ts';
   import type { ViewProps } from '#lib/views.ts';
 
   let { repo, track, refusals }: ViewProps = $props();
@@ -33,6 +45,22 @@
   let dragging = $state<string | null>(null);
   let dropTarget = $state<Column | null>(null);
   let menuFor = $state<string | null>(null);
+
+  const MODES = [
+    { id: 'lanes', label: 'Lanes' },
+    { id: 'readiness', label: 'Readiness' },
+  ] as const;
+  // Lasts while the tab is open, since RepoTab keeps a shown view mounted; not saved across restarts.
+  let mode = $state<'lanes' | 'readiness'>('lanes');
+  /** Whether the Readiness view shows the Done lane in full rather than as a strip. Lasts while the view is mounted. */
+  let doneOpen = $state(false);
+  /** The card whose links the Readiness view outlines. */
+  let selected = $state<string | null>(null);
+
+  function clearSelection(event: KeyboardEvent) {
+    // A menu's Escape closes the menu only.
+    if (event.key === 'Escape' && !event.defaultPrevented) selected = null;
+  }
 
   /** The board on screen, which a refresh may have replaced since a move began. */
   const shown = (): Board | null => (board?.current.state.kind === 'ready' ? board.current.state.value : null);
@@ -82,13 +110,26 @@
     }
   }
 
+  /** The card whose move gave the Done strip its focus, if any. */
+  let stripFocusFor: string | null = null;
+
   /** Focuses the card's Move to button or, when the card has no lane left to go to and so no
-   *  button, its open button, unless the user has since focused something else. */
+   *  button, its open button, unless the user has since focused something else. A card moved into
+   *  the Readiness view's Done strip is not on screen, so the strip's button takes the focus, and
+   *  gives it back to the card when a refused move puts the card back on screen. A strip the user
+   *  focused is something else, so only the strip focus given for this card is taken back. */
   async function focusCard(itemId: string) {
     await tick();
-    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && !(active.hasAttribute('data-strip') && stripFocusFor === itemId)) return;
     const card = document.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"]`);
-    (card?.querySelector<HTMLElement>('[data-move]') ?? card?.querySelector<HTMLElement>('.open'))?.focus();
+    if (card === null) {
+      stripFocusFor = itemId;
+      document.querySelector<HTMLElement>('[data-strip]')?.focus();
+      return;
+    }
+    stripFocusFor = null;
+    (card.querySelector<HTMLElement>('[data-move]') ?? card.querySelector<HTMLElement>('.open'))?.focus();
   }
 
   function closeMenu(itemId: string) {
@@ -152,6 +193,118 @@
   }
 </script>
 
+<svelte:window onkeydown={clearSelection} />
+
+{#snippet cardView(
+  value: Board,
+  targets: Column[],
+  card: Card,
+  kind: LaneKind | null,
+  waits: Map<string, Card[]>,
+  near: Related,
+  selectedName: string,
+)}
+  {@const busy = pending[card.item_id] !== undefined}
+  {@const readiness = mode === 'readiness'}
+  {@const left = readiness ? blockersLeft(value, card) : []}
+  {@const unblocked = readiness ? (waits.get(card.item_id) ?? []) : []}
+  {@const blocker = readiness && near.blockers.has(card.item_id)}
+  {@const waiting = readiness && near.waiting.has(card.item_id)}
+  {@const free = readiness && kind === 'backlog' && left.length === 0}
+  <article
+    class="card"
+    data-card={card.item_id}
+    class:readiness
+    class:dragging={dragging === card.item_id}
+    class:selected={readiness && selected === card.item_id}
+    class:blocker
+    class:waiting
+    class:start={readiness && kind === 'ready' && left.length === 0}
+    class:held={readiness && (kind === 'backlog' || kind === 'ready') && left.length > 0}
+    aria-busy={busy}
+    draggable={targets.length > 0 && !busy}
+    onpointerdown={() => {
+      if (readiness) selected = card.item_id;
+    }}
+    onfocusin={() => {
+      if (readiness) selected = card.item_id;
+    }}
+    ondragstart={(event) => startDrag(event, card.item_id)}
+    ondragend={endDrag}
+  >
+    {#if blocker}
+      <span class="tag">blocks {selectedName}</span>
+    {:else if waiting}
+      <span class="tag">waits on {selectedName}</span>
+    {/if}
+    <button class="open" title={card.url} onclick={() => api.openExternal(card.url)}>
+      <span class="title">{card.title}</span>
+      {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
+      {#if card.labels.length > 0 || free}
+        <span class="labels">
+          {#if free}<span class="pill ok">✓ No blockers</span>{/if}
+          {#each card.labels as label (label)}<span class="label">{label}</span>{/each}
+        </span>
+      {/if}
+    </button>
+    {#if readiness}
+      {#if card.parent !== null || left.length > 0 || unblocked.length > 0}
+        <ul class="links">
+          {#if card.parent !== null}
+            <li title="Parent: {card.parent.repository}#{card.parent.number} {card.parent.title}">
+              ↳ #{card.parent.number} {card.parent.title}
+            </li>
+          {/if}
+          {#each left as link (`${link.repository}#${link.number}`)}
+            <li class="pill warn" title="Blocked by {link.repository}#{link.number} {link.title}">
+              ⏳ #{link.number} · {(link.item_id === null ? undefined : laneOf(value, link.item_id)?.name) ?? 'not on this board'}
+            </li>
+          {/each}
+          {#each unblocked as other (other.item_id)}
+            <li class="pill ok" title="Unblocks {other.title}">unblocks #{other.number ?? other.title}</li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+    {#if targets.length > 0 || busy}
+      <div class="move" onfocusout={leaveMenu}>
+        <button
+          class="move-button"
+          data-move={card.item_id}
+          aria-haspopup="menu"
+          aria-expanded={menuFor === card.item_id}
+          aria-disabled={busy}
+          onclick={() => {
+            if (!busy) menuFor = menuFor === card.item_id ? null : card.item_id;
+          }}
+        >
+          {busy ? 'Moving…' : 'Move to'}
+        </button>
+        {#if menuFor === card.item_id}
+          <div
+            class="menu"
+            role="menu"
+            tabindex="-1"
+            aria-label="Move {card.title} to"
+            {@attach focusFirstItem}
+            onkeydown={(event) => menuKey(event, card.item_id)}
+          >
+            {#each targets as target (target.option_id)}
+              <button
+                role="menuitem"
+                onclick={() => {
+                  menuFor = null;
+                  void move(value, card.item_id, target, true);
+                }}>{target.name}</button
+              >
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </article>
+{/snippet}
+
 {#if board === null}
   <Notice title="No project linked to {repo.ref.name}">
     <button class="link" onclick={() => api.openExternal(projectsUrl)}>Open its projects on GitHub</button>
@@ -160,6 +313,16 @@
   <LoadView load={board}>
     {#snippet children(value)}
       <div class="project">
+        <div class="toolbar">
+          {#if project !== null}<h2 class="project-title">{project.title}</h2>{/if}
+          <div class="modes" role="group" aria-label="Board view">
+            {#each MODES as option (option.id)}
+              <button class:on={mode === option.id} aria-pressed={mode === option.id} onclick={() => (mode = option.id)}>
+                {option.label}
+              </button>
+            {/each}
+          </div>
+        </div>
         {#if failures.length > 0}
           <div class="failure" role="alert">
             <div class="lines">
@@ -180,82 +343,66 @@
         {#if value.columns.length === 0}
           <Notice title="This project has no items." />
         {:else}
+          {@const readiness = mode === 'readiness'}
+          {@const waits = readiness ? waitingOn(value) : new Map<string, Card[]>()}
+          {@const near = related(value, readiness ? selected : null)}
+          {@const chosen = selected === null ? undefined : laneOf(value, selected)?.cards.find((each) => each.item_id === selected)}
+          {@const selectedName = chosen === undefined ? '' : chosen.number === null ? chosen.title : `#${chosen.number}`}
           <div class="board">
             {#each value.columns as column (column.option_id ?? '')}
               {@const targets = moveTargets(value, column)}
-              <section
-                class="column"
-                class:target={dropTarget === column}
-                aria-label={column.name}
-                ondragover={(event) => dragOver(event, column)}
-                ondragleave={(event) => dragLeave(event, column)}
-                ondrop={(event) => drop(event, value, column)}
-              >
-                <header>
-                  <span class="name">{column.name}</span>
-                  <span class="count">{column.cards.length}</span>
-                </header>
-                <div class="cards">
-                  {#each column.cards as card (card.item_id)}
-                    {@const busy = pending[card.item_id] !== undefined}
-                    <article
-                      class="card"
-                      data-card={card.item_id}
-                      class:dragging={dragging === card.item_id}
-                      aria-busy={busy}
-                      draggable={targets.length > 0 && !busy}
-                      ondragstart={(event) => startDrag(event, card.item_id)}
-                      ondragend={endDrag}
-                    >
-                      <button class="open" title={card.url} onclick={() => api.openExternal(card.url)}>
-                        <span class="title">{card.title}</span>
-                        {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
-                        {#if card.labels.length > 0}
-                          <span class="labels">
-                            {#each card.labels as label (label)}<span class="label">{label}</span>{/each}
-                          </span>
+              {@const kind = laneKind(column)}
+              {#if readiness && kind === 'done' && !doneOpen}
+                <section
+                  class="column strip"
+                  class:target={dropTarget === column}
+                  class:waiting={column.cards.some((each) => near.waiting.has(each.item_id) || each.item_id === selected)}
+                  aria-label={column.name}
+                  ondragover={(event) => dragOver(event, column)}
+                  ondragleave={(event) => dragLeave(event, column)}
+                  ondrop={(event) => drop(event, value, column)}
+                >
+                  <button data-strip aria-expanded="false" title="Show {column.name}" onclick={() => (doneOpen = true)}>
+                    {column.name} · {column.cards.length}
+                  </button>
+                </section>
+              {:else}
+                <section
+                  class="column"
+                  class:readiness
+                  class:target={dropTarget === column}
+                  aria-label={column.name}
+                  ondragover={(event) => dragOver(event, column)}
+                  ondragleave={(event) => dragLeave(event, column)}
+                  ondrop={(event) => drop(event, value, column)}
+                >
+                  <header>
+                    <span class="name">{column.name}</span>
+                    <span class="count">{column.cards.length}</span>
+                    {#if readiness && kind === 'done'}
+                      <button class="collapse" aria-expanded="true" onclick={() => (doneOpen = false)}>Collapse</button>
+                    {/if}
+                  </header>
+                  <div class="cards">
+                    {#if readiness}
+                      {#each sections(value, column) as section (section.name ?? '')}
+                        {#if section.name !== null}
+                          <h3 class="section" class:go={section.name === 'Can start'} class:hold={section.name === 'Waiting'}>
+                            {section.name} · {section.cards.length}
+                          </h3>
                         {/if}
-                      </button>
-                      {#if targets.length > 0 || busy}
-                        <div class="move" onfocusout={leaveMenu}>
-                          <button
-                            class="move-button"
-                            data-move={card.item_id}
-                            aria-haspopup="menu"
-                            aria-expanded={menuFor === card.item_id}
-                            aria-disabled={busy}
-                            onclick={() => {
-                              if (!busy) menuFor = menuFor === card.item_id ? null : card.item_id;
-                            }}
-                          >
-                            {busy ? 'Moving…' : 'Move to'}
-                          </button>
-                          {#if menuFor === card.item_id}
-                            <div
-                              class="menu"
-                              role="menu"
-                              tabindex="-1"
-                              aria-label="Move {card.title} to"
-                              {@attach focusFirstItem}
-                              onkeydown={(event) => menuKey(event, card.item_id)}
-                            >
-                              {#each targets as target (target.option_id)}
-                                <button
-                                  role="menuitem"
-                                  onclick={() => {
-                                    menuFor = null;
-                                    void move(value, card.item_id, target, true);
-                                  }}>{target.name}</button
-                                >
-                              {/each}
-                            </div>
-                          {/if}
-                        </div>
-                      {/if}
-                    </article>
-                  {/each}
-                </div>
-              </section>
+                        {#each section.cards as card (card.item_id)}
+                          {@render cardView(value, targets, card, kind, waits, near, selectedName)}
+                        {/each}
+                      {/each}
+                    {:else}
+                      {#each column.cards as card (card.item_id)}
+                        {@render cardView(value, targets, card, kind, waits, near, selectedName)}
+                      {/each}
+                    {/if}
+                  </div>
+                </section>
+              {/if}
             {/each}
           </div>
         {/if}
@@ -271,6 +418,46 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+  }
+  .toolbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .project-title {
+    margin: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .modes {
+    display: inline-flex;
+    flex: none;
+    margin-left: auto;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .modes button {
+    padding: 2px 12px;
+    border-right: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .modes button:last-child {
+    border-right: 0;
+  }
+  .modes button:hover {
+    background: var(--bg-hover);
+  }
+  .modes button.on {
+    background: var(--bg-selected);
+    color: var(--text);
   }
   .failure {
     display: flex;
@@ -355,6 +542,143 @@
   .card:hover,
   .card:focus-within {
     border-color: var(--accent);
+  }
+  /* Room for a card's ring and the tag on its top edge. */
+  .column.readiness .cards {
+    gap: 10px;
+    padding-top: 8px;
+  }
+  .card.readiness .number {
+    order: -1;
+  }
+  .card.start {
+    border-left: 3px solid var(--ok);
+  }
+  /* A held card fades as a whole, as the mockup on #79 shows, below 4.5:1 on purpose. The
+     background and border fade by mixing with transparent, and the contents by opacity, so the
+     ring and its tag on the card itself stay at full strength. Move to is a control and does not
+     fade. */
+  .card.held {
+    --fade: 62%;
+    background: color-mix(in srgb, var(--bg) var(--fade), transparent);
+  }
+  .card.held:not(:hover, :focus-within) {
+    border-color: color-mix(in srgb, var(--border) var(--fade), transparent);
+  }
+  .card.held > .open,
+  .card.held > .links {
+    opacity: var(--fade);
+  }
+  .card.selected {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .card.blocker {
+    outline: 2px solid var(--warn);
+    outline-offset: 1px;
+  }
+  .card.waiting {
+    outline: 2px dashed var(--accent);
+    outline-offset: 1px;
+  }
+  .tag {
+    position: absolute;
+    top: -9px;
+    right: 8px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--bg);
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .card.blocker .tag {
+    color: var(--warn);
+  }
+  .card.waiting .tag {
+    color: var(--accent);
+  }
+  .section {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 2px 0;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .section::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--border);
+  }
+  .section.go {
+    color: var(--ok);
+  }
+  .section.hold {
+    color: var(--warn);
+  }
+  .pill {
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 11px;
+  }
+  .pill.ok {
+    color: var(--ok);
+    background: var(--bg-ok);
+  }
+  .pill.warn {
+    color: var(--warn);
+    background: var(--bg-warn);
+  }
+  .strip {
+    width: 36px;
+  }
+  .strip.waiting {
+    outline: 2px dashed var(--accent);
+    outline-offset: 1px;
+  }
+  .strip button {
+    flex: 1;
+    padding: 10px 0;
+    color: var(--text-muted);
+    font-weight: 600;
+    writing-mode: vertical-rl;
+  }
+  .strip button:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .collapse {
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-muted);
+    background: var(--bg);
+    font-size: 12px;
+    font-weight: normal;
+  }
+  .collapse:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .links {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    margin: 0;
+    padding: 0 8px 8px;
+    list-style: none;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+  .links li {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .card.dragging,
   .card[aria-busy='true'] {
