@@ -1,4 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity';
+import type { Folds } from './board';
 import { repoKey, type CoreError, type RepoRef } from './types';
 import type { ViewId } from './views';
 
@@ -25,6 +26,10 @@ export class Workspace {
    *  the Project view so that a refusal arriving after its tab closed is still shown when the tab
    *  opens again, and it is dropped with the workspace at sign-out. */
   refusals = new SvelteMap<string, MoveRefusal[]>();
+  /** Each project's folded lanes, keyed by "owner/number": the Settings template kept when its
+   *  board was first shown, and the lanes toggled since in each mode. It lives here so that folds
+   *  outlive the tab, and it is dropped with the workspace at sign-out. */
+  folds = new SvelteMap<string, Folds>();
 
   /** False for every repository while Settings is on screen, so each of their tabs is hidden and
    *  none refreshes on its own or takes F5. */

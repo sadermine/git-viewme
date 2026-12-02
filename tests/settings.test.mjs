@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardColumns, parseMinutes, refreshAfter } from '../src/lib/settings.ts';
+import { cardColumns, parseLaneNames, parseMinutes, refreshAfter } from '../src/lib/settings.ts';
 
 const MINUTE = 60_000;
+
+test('parseLaneNames_one_name_per_line_is_trimmed_with_empty_lines_dropped', () => {
+  assert.deepEqual(parseLaneNames(' Backlog \r\n\n  \nIn progress, review\n'), ['Backlog', 'In progress, review']);
+  assert.deepEqual(parseLaneNames(''), []);
+});
+
+test('parseLaneNames_a_repeat_in_any_case_is_dropped_and_the_first_kept', () => {
+  assert.deepEqual(parseLaneNames('Done\n done \nDONE\nTodo'), ['Done', 'Todo']);
+});
 
 test('the interval field accepts whole minutes from 1 to 1440', () => {
   assert.deepEqual(parseMinutes('1'), { ok: true, minutes: 1 });
@@ -19,17 +28,17 @@ test('the interval field refuses zero, negatives, text, decimals, nothing and mo
 });
 
 test('automatic refresh waits the chosen minutes', () => {
-  assert.equal(refreshAfter({ card_layout: 'stacked', auto_refresh: true, auto_refresh_minutes: 1 }), MINUTE);
-  assert.equal(refreshAfter({ card_layout: 'stacked', auto_refresh: true, auto_refresh_minutes: 5 }), 5 * MINUTE);
+  assert.equal(refreshAfter({ card_layout: 'stacked', auto_refresh: true, auto_refresh_minutes: 1, start_folded_lanes: [], start_folded_readiness: [] }), MINUTE);
+  assert.equal(refreshAfter({ card_layout: 'stacked', auto_refresh: true, auto_refresh_minutes: 5, start_folded_lanes: [], start_folded_readiness: [] }), 5 * MINUTE);
 });
 
 test('automatic refresh is off when unticked, and before the settings load', () => {
-  assert.equal(refreshAfter({ card_layout: 'stacked', auto_refresh: false, auto_refresh_minutes: 5 }), null);
+  assert.equal(refreshAfter({ card_layout: 'stacked', auto_refresh: false, auto_refresh_minutes: 5, start_folded_lanes: [], start_folded_readiness: [] }), null);
   assert.equal(refreshAfter(null), null);
 });
 
 test('the longest interval stays inside what a timer can wait', () => {
-  assert.ok(refreshAfter({ card_layout: 'stacked', auto_refresh: true, auto_refresh_minutes: 1440 }) <= 2 ** 31 - 1);
+  assert.ok(refreshAfter({ card_layout: 'stacked', auto_refresh: true, auto_refresh_minutes: 1440, start_folded_lanes: [], start_folded_readiness: [] }) <= 2 ** 31 - 1);
 });
 
 /** The focusable parts of a card in document order, which is the keyboard order. */

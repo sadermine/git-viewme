@@ -1,5 +1,6 @@
 import type { Component } from 'svelte';
 import type { SvelteMap } from 'svelte/reactivity';
+import type { Folds } from './board';
 import type { Refreshable } from './refresh';
 import type { Repo } from './types';
 import type { MoveRefusal, RepoTabState } from './workspace.svelte';
@@ -17,6 +18,8 @@ export type ViewProps = {
   track: (loads: () => readonly (Refreshable | null)[]) => void;
   /** The workspace's refused card moves, keyed by project "owner/number", which outlive the tab. */
   refusals: SvelteMap<string, MoveRefusal[]>;
+  /** The workspace's folded lanes, keyed by project "owner/number", which outlive the tab. */
+  folds: SvelteMap<string, Folds>;
 };
 
 /** The views inside a repository tab. The header's view buttons render from this list, so a new

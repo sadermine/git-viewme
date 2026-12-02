@@ -104,12 +104,17 @@ impl From<RefreshMinutes> for u32 {
 
 /// The user's choices on the Settings page. A key missing from `settings.json`, as in a file
 /// written before these settings existed, gets its default.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub card_layout: CardLayout,
     pub auto_refresh: bool,
     pub auto_refresh_minutes: RefreshMinutes,
+    /// The names of the lanes that start folded in the Project view's Lanes mode, the first time a
+    /// board is shown in a session. The interface matches them trimmed and in any case.
+    pub start_folded_lanes: Vec<String>,
+    /// The same for the Readiness mode.
+    pub start_folded_readiness: Vec<String>,
 }
 
 impl Default for Preferences {
@@ -118,6 +123,8 @@ impl Default for Preferences {
             card_layout: CardLayout::default(),
             auto_refresh: true,
             auto_refresh_minutes: RefreshMinutes::default(),
+            start_folded_lanes: Vec::new(),
+            start_folded_readiness: vec!["Done".to_owned()],
         }
     }
 }
@@ -205,7 +212,7 @@ pub fn save_preferences(preferences: Preferences) -> Result<Preferences, CoreErr
 
 fn save_preferences_in(dir: &Path, preferences: Preferences) -> Result<Preferences, CoreError> {
     let mut settings = read(dir)?;
-    settings.preferences = preferences;
+    settings.preferences = preferences.clone();
     write(dir, &settings)?;
     Ok(preferences)
 }
@@ -233,7 +240,26 @@ mod tests {
             card_layout: CardLayout::TitleRight,
             auto_refresh: false,
             auto_refresh_minutes: RefreshMinutes::try_from(12).unwrap(),
+            start_folded_lanes: vec!["In progress".to_owned()],
+            start_folded_readiness: Vec::new(),
         }
+    }
+
+    #[test]
+    fn save_preferences_keeps_the_client_id_and_reads_back_the_fold_template() {
+        let dir = temp_dir("fold-template");
+        save_client_id_in(&dir, "Ov23liTestClient").unwrap();
+        let template = Preferences {
+            start_folded_lanes: vec!["Backlog".to_owned()],
+            ..Preferences::default()
+        };
+
+        save_preferences_in(&dir, template).unwrap();
+
+        let settings = read(&dir).unwrap();
+        assert_eq!(settings.client_id, with_id("Ov23liTestClient").client_id);
+        assert_eq!(settings.preferences.start_folded_lanes, ["Backlog"]);
+        assert_eq!(settings.preferences.start_folded_readiness, ["Done"]);
     }
 
     #[test]

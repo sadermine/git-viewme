@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
   import * as api from '#lib/api.ts';
   import {
+    BUILT_IN_TEMPLATE,
     blockersLeft,
     isFolded,
     laneKey,
@@ -12,6 +12,8 @@
     placeCard,
     related,
     sections,
+    seedFolds,
+    toggleFold,
     waitingOn,
     withPendingMoves,
     type LaneKind,
@@ -28,7 +30,7 @@
   import type { Board, Card, Column, CoreError } from '#lib/types.ts';
   import type { ViewProps } from '#lib/views.ts';
 
-  let { repo, track, refusals }: ViewProps = $props();
+  let { repo, track, refusals, folds }: ViewProps = $props();
 
   /** Cards whose move GitHub has not answered yet, or answered while a board fetch that began before
    *  the answer is still running, each with the option it is moving to. A second move of the same card waits. */
@@ -39,10 +41,24 @@
   const projectKey = $derived(project === null ? null : `${project.owner}/${project.number}`);
   const board = $derived.by(() => {
     if (projectKey === null) return null;
+    const key = projectKey;
+    const store = untrack(() => folds);
     const linked = untrack(() => project);
     return linked === null
       ? null
-      : new Load('project board', async () => withPendingMoves(await api.projectBoard(linked), pending));
+      : new Load('project board', async () => {
+          const fetched = await api.projectBoard(linked);
+          // After the awaits on purpose: the Load starts this at once, inside this derived, so a read
+          // of the folds before the first await would make every toggle reload the board.
+          await settings.load();
+          const chosen = settings.preferences;
+          seedFolds(
+            store,
+            key,
+            chosen === null ? BUILT_IN_TEMPLATE : { lanes: chosen.start_folded_lanes, readiness: chosen.start_folded_readiness },
+          );
+          return withPendingMoves(fetched, pending);
+        });
   });
   $effect.pre(() => track(() => [board]));
   const projectsUrl = $derived(`https://github.com/${repo.ref.owner}/${repo.ref.name}/projects`);
@@ -69,9 +85,6 @@
   /** Whether the Graph draws the cards in lanes named Done. Off when the view opens, and kept here
    *  for the same reason as `upNextShown`. */
   let doneShown = $state(false);
-  /** The lanes the user has folded or opened in each mode, by lane key, so switching modes keeps
-   *  each mode's own. Lasts while the view is mounted. The Graph folds no lane. */
-  const flipped = { lanes: new SvelteSet<string>(), readiness: new SvelteSet<string>() };
   /** The card whose links the Readiness view outlines. */
   let selected = $state<string | null>(null);
   /** This view's root. Lookups start here, because another repository tab stays mounted while
@@ -134,11 +147,9 @@
   /** Folds or opens a lane in the current mode, then focuses the lane's other control, so the
    *  focus does not drop to the page with the button that was pressed. */
   async function toggle(column: Column) {
-    if (mode === 'graph') return;
+    if (mode === 'graph' || projectKey === null) return;
     const key = laneKey(column);
-    const set = flipped[mode];
-    if (set.has(key)) set.delete(key);
-    else set.add(key);
+    toggleFold(folds, projectKey, mode, key);
     stripFocusFor = null;
     await tick();
     const selector = `[data-strip="${CSS.escape(key)}"], [data-fold="${CSS.escape(key)}"]`;
@@ -150,10 +161,8 @@
   async function pick(value: Board, itemId: string) {
     selected = itemId;
     const lane = laneOf(value, itemId);
-    if (lane !== undefined && isFolded(true, lane, flipped.readiness)) {
-      const key = laneKey(lane);
-      if (flipped.readiness.has(key)) flipped.readiness.delete(key);
-      else flipped.readiness.add(key);
+    if (lane !== undefined && projectKey !== null && isFolded(folds.get(projectKey), 'readiness', lane)) {
+      toggleFold(folds, projectKey, 'readiness', laneKey(lane));
       stripFocusFor = null;
     }
     await tick();
@@ -478,7 +487,7 @@
               {#each value.columns as column (laneKey(column))}
                 {@const targets = moveTargets(value, column)}
                 {@const kind = laneKind(column)}
-                {#if isFolded(readiness, column, flipped[mode])}
+                {#if isFolded(folds.get(projectKey ?? ''), readiness ? 'readiness' : 'lanes', column)}
                   {@const inside = (ids: Set<string>) => column.cards.some((each) => ids.has(each.item_id))}
                   {@const blocker = readiness && inside(near.blockers)}
                   <section
