@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { begin, chain, combine, firstLoad, settle, SingleFlight, updatedLabel } from '../src/lib/refresh.ts';
+import {
+  AUTO_REFRESH_AFTER,
+  autoRefreshIn,
+  begin,
+  chain,
+  combine,
+  firstLoad,
+  settle,
+  SingleFlight,
+  updatedLabel,
+} from '../src/lib/refresh.ts';
 
 const NETWORK = { kind: 'network' };
 
@@ -154,4 +164,60 @@ test('refreshes asked for while a chain runs refresh each load once', async () =
 
   assert.equal(tree.refreshes, 1);
   assert.equal(file.refreshes, 1);
+});
+
+const MINUTE = 60_000;
+const T = 100 * MINUTE;
+
+test('a watched view is due a refresh five minutes after its last one finished', () => {
+  assert.equal(AUTO_REFRESH_AFTER, 5 * MINUTE);
+  assert.equal(autoRefreshIn(settled(T), true, T + 4 * MINUTE), MINUTE);
+  assert.equal(autoRefreshIn(settled(T), true, T + MINUTE), 4 * MINUTE);
+  assert.equal(autoRefreshIn(settled(T), true, T + 5 * MINUTE), 0);
+  assert.equal(autoRefreshIn(settled(T), true, T + 7 * MINUTE), 0);
+});
+
+test('a view nobody is watching is never due a refresh', () => {
+  assert.equal(autoRefreshIn(settled(T), false, T + 7 * MINUTE), null);
+});
+
+test('a view whose refresh is running is not due another', () => {
+  const running = { ...settled(T), refreshing: true };
+  assert.equal(autoRefreshIn(running, true, T + 7 * MINUTE), null);
+});
+
+test('a view with no finished refresh is never refreshed on its own', () => {
+  const loading = { refreshing: true, failure: null, finishedAt: null, succeededAt: null };
+  assert.equal(autoRefreshIn({ ...loading, refreshing: false }, true, T + 7 * MINUTE), null);
+  assert.equal(autoRefreshIn(loading, true, T + 7 * MINUTE), null);
+  assert.equal(autoRefreshIn(combine([]), true, T + 7 * MINUTE), null);
+});
+
+test('a failed refresh restarts the count like a successful one', () => {
+  const failed = { refreshing: false, failure: { what: 'issues', error: NETWORK }, finishedAt: T, succeededAt: T - 10 * MINUTE };
+  assert.equal(autoRefreshIn(failed, true, T + MINUTE), 4 * MINUTE);
+});
+
+test('a manual refresh moves the next automatic one to five minutes after it', () => {
+  assert.equal(autoRefreshIn(settled(T + 4 * MINUTE), true, T + 4 * MINUTE), 5 * MINUTE);
+  assert.equal(autoRefreshIn(settled(T + 4 * MINUTE), true, T + 9 * MINUTE), 0);
+});
+
+test('a chain refreshed when due is not due again at once', async () => {
+  const log = [];
+  const tree = fakeLoad('tree', log, settled(T));
+  const file = fakeLoad('file', log, settled(T));
+  const files = chain(tree, () => file);
+  const due = T + 5 * MINUTE;
+  assert.equal(autoRefreshIn(files.status, true, due), 0);
+
+  const done = files.refresh();
+  tree.at = due;
+  tree.answer();
+  await tick();
+  file.at = due + 1_000;
+  file.answer();
+  await done;
+
+  assert.ok(autoRefreshIn(files.status, true, due + 1_000) > 0);
 });
