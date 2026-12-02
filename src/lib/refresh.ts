@@ -104,6 +104,17 @@ export function chain(first: Refreshable, next: () => Refreshable | null): Refre
   };
 }
 
+/** How long after its last finished refresh a view on screen refreshes on its own. */
+export const AUTO_REFRESH_AFTER = 5 * 60_000;
+
+/** Milliseconds until a view is due a refresh on its own, `0` when it is due now, or `null` when
+ *  none is due: nobody is watching it, a refresh is running, or it has no finished refresh yet.
+ *  A failed refresh counts like a successful one, so a failure is retried no sooner. */
+export function autoRefreshIn(status: RefreshStatus, watching: boolean, now: number): number | null {
+  if (!watching || status.refreshing || status.finishedAt === null) return null;
+  return Math.max(0, status.finishedAt + AUTO_REFRESH_AFTER - now);
+}
+
 export function updatedLabel(at: number, now: number): string {
   const minutes = Math.floor((now - at) / 60_000);
   if (minutes < 1) return 'Updated less than a minute ago';

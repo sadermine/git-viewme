@@ -1,7 +1,7 @@
 <script lang="ts">
   import * as api from '#lib/api.ts';
   import { describeError } from '#lib/errors.ts';
-  import { combine, type Refreshable } from '#lib/refresh.ts';
+  import { autoRefreshIn, combine, type Refreshable } from '#lib/refresh.ts';
   import type { Repo } from '#lib/types.ts';
   import { VIEWS, type ViewId, type ViewProps } from '#lib/views.ts';
   import RefreshControl from './RefreshControl.svelte';
@@ -24,11 +24,22 @@
     if (event.key === 'F5' && !hidden) refresh();
   }
 
+  // The view on screen refreshes on its own while the window has focus. The effect reruns when a
+  // refresh finishes, the window gains or loses focus, or the view or tab on screen changes, so a
+  // stale view refreshes as soon as it is watched again. It only sets a timer and writes no state.
+  let focused = $state(document.hasFocus());
+  $effect(() => {
+    const wait = autoRefreshIn(status, focused && !hidden, Date.now());
+    if (wait === null) return;
+    const timer = setTimeout(refresh, wait);
+    return () => clearTimeout(timer);
+  });
+
   const project = $derived(repo.linked_projects[0]);
   const displayUrl = (r: Repo) => r.html_url.replace(/^https:\/\//, '');
 </script>
 
-<svelte:window onkeydown={key} />
+<svelte:window onkeydown={key} onfocus={() => (focused = true)} onblur={() => (focused = false)} />
 
 <div class="repo-tab" {hidden}>
   <header class="repobar">
