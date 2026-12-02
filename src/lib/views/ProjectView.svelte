@@ -220,7 +220,7 @@
     class:blocker
     class:waiting
     class:start={readiness && kind === 'ready' && left.length === 0}
-    class:held={readiness && kind === 'backlog' && left.length > 0}
+    class:held={readiness && (kind === 'backlog' || kind === 'ready') && left.length > 0}
     aria-busy={busy}
     draggable={targets.length > 0 && !busy}
     onpointerdown={() => {
