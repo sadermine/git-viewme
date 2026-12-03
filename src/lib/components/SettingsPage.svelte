@@ -69,7 +69,7 @@
   {:else}
     <fieldset>
       <legend>Card layout</legend>
-      <p class="muted">How cards show on a Project board's lanes.</p>
+      <p class="muted">How cards show on a Project board's lanes. A choice is saved as soon as you make it.</p>
       {#each LAYOUTS as layout (layout.id)}
         <label class="choice">
           <input
@@ -92,7 +92,7 @@
       <p class="muted">Refreshes the view on screen while the window has focus. Refresh and F5 work either way.</p>
       <label class="choice">
         <input type="checkbox" checked={preferences.auto_refresh} onchange={(event) => void save({ auto_refresh: event.currentTarget.checked })} />
-        <span>Refresh the view on screen on its own</span>
+        <span>Refresh the view on screen on its own<span class="muted detail">Saved as soon as you change it.</span></span>
       </label>
       <label class="minutes">
         <span>Every</span>
@@ -109,7 +109,7 @@
         />
         <span>minutes</span>
       </label>
-      <p id="minutes-hint" class="muted">From 1 to 1440, counted from the view's last finished refresh.</p>
+      <p id="minutes-hint" class="muted">From 1 to 1440, counted from the view's last finished refresh. Saved when you leave the field or press Enter. Escape cancels the edit.</p>
       {#if minutesError !== null}<p class="error" role="alert">{minutesError}</p>{/if}
     </fieldset>
 
@@ -117,7 +117,7 @@
       <legend>Lanes that start folded</legend>
       <p id="folds-hint" class="muted">
         One lane name per line, for each mode of the Project view. A name matches a lane trimmed and in any case. A change applies to
-        boards first opened after it; a board already opened keeps its folds until you sign out or quit.
+        boards first opened after it; a board already opened keeps its folds until you sign out or quit. Each field is saved when you leave it.
       </p>
       {#each FOLD_FIELDS as field (field.key)}
         <label class="names">
