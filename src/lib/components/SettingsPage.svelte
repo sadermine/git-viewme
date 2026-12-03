@@ -114,6 +114,14 @@
     </fieldset>
 
     <fieldset>
+      <legend>Text</legend>
+      <label class="choice">
+        <input type="checkbox" checked={preferences.word_wrap} onchange={(event) => void save({ word_wrap: event.currentTarget.checked })} />
+        <span>Word wrap<span class="muted detail">Long lines in the Files view and in code blocks wrap instead of scrolling sideways. Saved as soon as you change it.</span></span>
+      </label>
+    </fieldset>
+
+    <fieldset>
       <legend>Lanes that start folded</legend>
       <p id="folds-hint" class="muted">
         One lane name per line, for each mode of the Project view. A name matches a lane trimmed and in any case. A change applies to

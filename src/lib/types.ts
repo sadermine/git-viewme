@@ -124,6 +124,7 @@ export type Preferences = {
   auto_refresh_minutes: number;
   start_folded_lanes: string[];
   start_folded_readiness: string[];
+  word_wrap: boolean;
 };
 
 export type DevicePrompt = { user_code: string; verification_uri: string; expires_in: number };

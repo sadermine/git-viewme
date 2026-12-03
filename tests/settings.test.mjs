@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardColumns, parseLaneNames, parseMinutes, refreshAfter } from '../src/lib/settings.ts';
+import { cardColumns, parseLaneNames, parseMinutes, refreshAfter, wordWrap } from '../src/lib/settings.ts';
 
 const MINUTE = 60_000;
 
@@ -39,6 +39,27 @@ test('automatic refresh is off when unticked, and before the settings load', () 
 
 test('the longest interval stays inside what a timer can wait', () => {
   assert.ok(refreshAfter({ card_layout: 'stacked', auto_refresh: true, auto_refresh_minutes: 1440, start_folded_lanes: [], start_folded_readiness: [] }) <= 2 ** 31 - 1);
+});
+
+const withWrap = (word_wrap) => ({
+  card_layout: 'stacked',
+  auto_refresh: true,
+  auto_refresh_minutes: 5,
+  start_folded_lanes: [],
+  start_folded_readiness: [],
+  word_wrap,
+});
+
+test('long lines wrap when word wrap is ticked', () => {
+  assert.equal(wordWrap(withWrap(true)), true);
+});
+
+test('long lines scroll sideways when word wrap is unticked', () => {
+  assert.equal(wordWrap(withWrap(false)), false);
+});
+
+test('long lines wrap before the settings load, as the default does', () => {
+  assert.equal(wordWrap(null), true);
 });
 
 /** The focusable parts of a card in document order, which is the keyboard order. */

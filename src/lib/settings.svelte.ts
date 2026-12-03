@@ -2,8 +2,8 @@ import * as api from './api';
 import type { CoreError, Preferences } from './types';
 
 /** The Settings page's choices, read from core once and kept for the app's life. Until they have
- *  loaded, or when they cannot be read, `preferences` is null: cards are stacked and nothing
- *  refreshes on its own. Core holds the defaults; this holds no copy of them. */
+ *  loaded, or when they cannot be read, `preferences` is null: cards are stacked, long lines wrap
+ *  and nothing refreshes on its own. Core holds the defaults; this holds no copy of them. */
 class SettingsStore {
   preferences = $state.raw<Preferences | null>(null);
   loadError = $state.raw<CoreError | null>(null);
