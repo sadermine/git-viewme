@@ -8,7 +8,7 @@ use reqwest::{RequestBuilder, Response, StatusCode, Url};
 use serde_json::{Value, json};
 
 use crate::lists::{IssueCache, ListCache, PullRequestCache};
-use crate::token::{delete_token, http, send_authorized};
+use crate::token::{delete_token, http, send_with_token};
 use crate::{CoreError, RepoRef, error_for_graphql, error_for_status};
 
 const API: &str = "https://api.github.com";
@@ -110,7 +110,7 @@ impl GitHub {
         let request = request
             .header("X-GitHub-Api-Version", "2022-11-28")
             .build()?;
-        let response = send_authorized(request).await?;
+        let response = send_with_token(request).await?;
         let status = response.status();
         if is_answer(status) {
             return Ok(response);
@@ -377,7 +377,35 @@ mod tests {
     use super::{
         GitHub, graphql_page_loop, is_answer, next_link, since_from_date, since_from_headers,
     };
-    use crate::{CoreError, IssueState, RepoRef};
+    use crate::token::fake;
+    use crate::{CoreError, IssueState, RepoRef, is_signed_in};
+
+    fn repo() -> RepoRef {
+        RepoRef {
+            owner: "sadermine".into(),
+            name: "git-viewme".into(),
+        }
+    }
+
+    /// A `GitHub` whose cache holds an Open issue list for `repo()`.
+    fn github_with_a_cached_list() -> GitHub {
+        let github = GitHub::default();
+        github.issue_cache(&repo()).try_lock().unwrap().replace(
+            IssueState::Open,
+            vec![],
+            "2026-11-08T12:00:00Z".into(),
+        );
+        github
+    }
+
+    fn has_cached_list(github: &GitHub) -> bool {
+        github
+            .issue_cache(&repo())
+            .try_lock()
+            .unwrap()
+            .list(IssueState::Open)
+            .is_some()
+    }
 
     fn page(has_next_page: bool, end_cursor: &str) -> String {
         json!({ "data": { "items": { "pageInfo": {
@@ -468,6 +496,51 @@ mod tests {
                 .list(IssueState::Open)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn sign_out_drops_the_cached_lists_and_the_token() {
+        fake::sign_in();
+        let github = github_with_a_cached_list();
+
+        assert_eq!(github.sign_out(), Ok(()));
+
+        assert!(!has_cached_list(&github));
+        assert_eq!(is_signed_in(), Ok(false));
+    }
+
+    #[tokio::test]
+    async fn send_answered_401_drops_the_cached_lists_and_the_token() {
+        fake::sign_in();
+        let github = github_with_a_cached_list();
+        fake::queue(401, &[], r#"{"message":"Bad credentials"}"#);
+
+        assert_eq!(
+            github.get(&["user"], &[]).await,
+            Err(CoreError::Unauthorized)
+        );
+
+        assert!(!has_cached_list(&github));
+        assert_eq!(is_signed_in(), Ok(false));
+    }
+
+    #[tokio::test]
+    async fn get_changed_pages_of_an_unchanged_list_is_none_not_an_error() {
+        fake::sign_in();
+        let github = GitHub::default();
+        fake::queue(304, &[("etag", r#""e1""#)], "");
+
+        let changes = github
+            .get_changed_pages(
+                &["repos", "sadermine", "git-viewme", "issues"],
+                &[],
+                Some(r#""e1""#),
+                |_| Ok(true),
+            )
+            .await;
+
+        assert!(matches!(changes, Ok(None)), "answered {:?}", changes.err());
+        assert_eq!(fake::sent()[0].if_none_match.as_deref(), Some(r#""e1""#));
     }
 
     #[test]
