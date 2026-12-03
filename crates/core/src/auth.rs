@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn sign_in_with_drops_the_cached_lists_before_it_stores_the_token() {
+    async fn sign_in_with_drops_the_cached_lists_and_stores_the_token() {
         let github = GitHub::default();
         let repo = RepoRef {
             owner: "sadermine".into(),

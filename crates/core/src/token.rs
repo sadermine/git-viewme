@@ -69,8 +69,8 @@ static HTTP: LazyLock<Client> = LazyLock::new(|| {
         .expect("the HTTP client builds with static settings")
 });
 
-/// A handle to the client `send_authorized` uses, for building requests and for requests that
-/// carry no token.
+/// A handle to the client `send_authorized` uses, for building requests only. Send every request
+/// through `send_authorized`, or `send_plain` when it carries no token, never on the client itself.
 pub(crate) fn http() -> Client {
     HTTP.clone()
 }
