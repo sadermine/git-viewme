@@ -121,12 +121,7 @@ pub fn pull_requests_from_graphql_pages<'a>(
                 .nodes
                 .into_iter()
                 .map(|node| {
-                    let status = match (node.state, node.is_draft) {
-                        (GraphqlState::Merged, _) => PullRequestStatus::Merged,
-                        (GraphqlState::Closed, _) => PullRequestStatus::Closed,
-                        (GraphqlState::Open, true) => PullRequestStatus::Draft,
-                        (GraphqlState::Open, false) => PullRequestStatus::Open,
-                    };
+                    let status = node.state.status(node.is_draft);
                     let pull = PullRequest {
                         number: node.number,
                         title: node.title,
@@ -196,7 +191,7 @@ pub fn pull_request_changes_from_pages<'a>(
 
 /// A fork's branch carries its owner, as GitHub shows it, so a fork's `main` into `main` does not
 /// read as a branch into itself. A deleted account has no owner left to show.
-fn head_name(branch: String, cross_repository: bool, owner: Option<Login>) -> String {
+pub(crate) fn head_name(branch: String, cross_repository: bool, owner: Option<Login>) -> String {
     if !cross_repository {
         return branch;
     }
@@ -270,14 +265,14 @@ struct GraphqlPull {
 /// GraphQL gives a `Bot` its login without the `[bot]` that REST's `user.login` carries.
 /// The Copilot coding agent differs by more: GraphQL names it `copilot-swe-agent` and REST `Copilot`.
 #[derive(Deserialize)]
-struct GraphqlAuthor {
+pub(crate) struct GraphqlAuthor {
     login: String,
     #[serde(rename = "__typename")]
     typename: String,
 }
 
 impl GraphqlAuthor {
-    fn rest_login(self) -> String {
+    pub(crate) fn rest_login(self) -> String {
         match (self.typename.as_str(), self.login.as_str()) {
             ("Bot", "copilot-swe-agent") => "Copilot".into(),
             ("Bot", _) => format!("{}[bot]", self.login),
@@ -293,10 +288,22 @@ struct GraphqlLabels {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-enum GraphqlState {
+pub(crate) enum GraphqlState {
     Open,
     Closed,
     Merged,
+}
+
+impl GraphqlState {
+    /// A draft is open, and a merged pull request is not closed.
+    pub(crate) fn status(self, is_draft: bool) -> PullRequestStatus {
+        match (self, is_draft) {
+            (Self::Merged, _) => PullRequestStatus::Merged,
+            (Self::Closed, _) => PullRequestStatus::Closed,
+            (Self::Open, true) => PullRequestStatus::Draft,
+            (Self::Open, false) => PullRequestStatus::Open,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -316,8 +323,14 @@ struct PullNode {
 }
 
 #[derive(Deserialize)]
-struct Login {
+pub(crate) struct Login {
     login: String,
+}
+
+impl Login {
+    pub(crate) fn into_login(self) -> String {
+        self.login
+    }
 }
 
 #[derive(Deserialize)]

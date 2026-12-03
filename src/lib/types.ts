@@ -72,6 +72,47 @@ export type PullRequest = {
   html_url: string;
 };
 
+/** HTML that core rendered from GitHub Markdown, with raw HTML shown as text and only http and
+ *  https links. The one kind of value the interface renders as HTML. */
+export type RenderedHtml = string;
+
+export type CardField = { name: string; value: string };
+
+export type CardComment = { author: string; created_at: string; body: RenderedHtml };
+
+/** `hidden` is an item GitHub sends no content for, because the user may not see it. */
+export type CardContent =
+  | {
+      kind: 'issue';
+      title: string;
+      number: number;
+      state: IssueState;
+      author: string;
+      labels: string[];
+      assignees: string[];
+      body: RenderedHtml;
+      comments: CardComment[];
+    }
+  | {
+      kind: 'pull_request';
+      title: string;
+      number: number;
+      status: PullRequestStatus;
+      author: string;
+      labels: string[];
+      assignees: string[];
+      head: string;
+      base: string;
+      body: RenderedHtml;
+      comments: CardComment[];
+    }
+  | { kind: 'draft'; title: string; body: RenderedHtml }
+  | { kind: 'hidden' };
+
+/** A project item as the card reader shows it. `fields` holds the project's own fields in
+ *  GitHub's order, without Title. */
+export type CardDetail = { fields: CardField[]; content: CardContent };
+
 export type CardLayout = 'stacked' | 'title_left' | 'title_right';
 
 /** The Settings page's choices, saved in settings.json. Core refuses `auto_refresh_minutes`

@@ -4,11 +4,13 @@
 
 mod auth;
 mod board;
+mod card;
 mod error;
 mod files;
 mod github;
 mod issues;
 mod lists;
+mod markdown;
 mod pulls;
 mod repos;
 mod settings;
@@ -16,11 +18,13 @@ mod token;
 
 pub use auth::DevicePrompt;
 pub use board::{board_from_pages, card_move_request};
+pub use card::card_detail_from_pages;
 pub use error::{CoreError, error_for_graphql, error_for_status};
 pub use files::{file_content_from_response, tree_from_response};
 pub use github::GitHub;
 pub use issues::{issue_changes_from_pages, issue_numbers_from_graphql_pages, issues_from_pages};
 pub use lists::{IssueCache, ListCache, Listed, PullRequestCache};
+pub use markdown::{RenderedHtml, render_markdown};
 pub use pulls::{pull_request_changes_from_pages, pull_requests_from_graphql_pages};
 pub use repos::repos_from_pages;
 pub use settings::{
@@ -205,4 +209,63 @@ pub struct PullRequest {
     /// ISO 8601 in UTC, as GitHub sends it, so it sorts as text.
     pub updated_at: String,
     pub html_url: String,
+}
+
+/// A project item as the card reader shows it: its project fields and what it holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CardDetail {
+    /// Text, number, date, single-select and iteration values, in GitHub's order, without the
+    /// `Title` field, which the content already shows.
+    pub fields: Vec<CardField>,
+    pub content: CardContent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CardField {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CardContent {
+    Issue {
+        title: String,
+        number: u32,
+        state: IssueState,
+        /// The author's login, `ghost` for a deleted account.
+        author: String,
+        labels: Vec<String>,
+        assignees: Vec<String>,
+        body: RenderedHtml,
+        comments: Vec<CardComment>,
+    },
+    PullRequest {
+        title: String,
+        number: u32,
+        status: PullRequestStatus,
+        author: String,
+        labels: Vec<String>,
+        assignees: Vec<String>,
+        /// The branch the changes come from.
+        head: String,
+        /// The branch they merge into.
+        base: String,
+        body: RenderedHtml,
+        comments: Vec<CardComment>,
+    },
+    Draft {
+        title: String,
+        body: RenderedHtml,
+    },
+    /// An item GitHub sends no content for, because the user may not see it.
+    Hidden,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CardComment {
+    pub author: String,
+    /// ISO 8601 in UTC, as GitHub sends it.
+    pub created_at: String,
+    pub body: RenderedHtml,
 }

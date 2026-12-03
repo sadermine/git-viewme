@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { blockersLeft, laneKind, laneOf } from '#lib/board.ts';
-  import * as api from '#lib/api.ts';
   import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, type Rect } from '#lib/graph.ts';
   import type { Board, Card, Column } from '#lib/types.ts';
 
@@ -11,6 +10,7 @@
     looseShown = $bindable(),
     doneShown,
     onDoneToggle,
+    onOpen,
     control,
   }: {
     board: Board;
@@ -24,6 +24,8 @@
     doneShown: boolean;
     /** Turns `doneShown` over, through ProjectView. */
     onDoneToggle: () => void;
+    /** Opens the card in ProjectView's reader. */
+    onOpen: (card: Card) => void;
     /** ProjectView's Move to control for a card, so every Graph move goes through its `move`. */
     control: Snippet<[Card]>;
   } = $props();
@@ -104,7 +106,7 @@
     data-card={card.item_id}
     aria-busy={pending[card.item_id] !== undefined}
   >
-    <button class="open" title={card.url} onclick={() => api.openExternal(card.url)}>
+    <button class="open" title={card.url} onclick={() => onOpen(card)}>
       <span class="head">
         {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
         <span class="chip {chip(lane)}">{lane?.name ?? ''}</span>
