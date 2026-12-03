@@ -349,3 +349,101 @@ struct Branch {
 struct Repo {
     id: u64,
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use crate::token::fake;
+    use crate::{GitHub, PullRequestState, RepoRef};
+
+    const DATE: &str = "Sun, 08 Nov 2026 13:20:05 GMT";
+
+    fn repo() -> RepoRef {
+        RepoRef {
+            owner: "sadermine".into(),
+            name: "git-viewme".into(),
+        }
+    }
+
+    /// Queues an empty full fetch, whose `since` is 2026-11-08T13:19:05Z.
+    fn queue_an_empty_full_fetch() {
+        fake::queue(
+            200,
+            &[("date", DATE)],
+            &json!({ "data": { "repository": { "pullRequests": {
+                "pageInfo": { "hasNextPage": false, "endCursor": null },
+                "nodes": [],
+            } } } })
+            .to_string(),
+        );
+    }
+
+    fn pull(number: u32, updated_at: &str) -> Value {
+        let branch = |name: &str| json!({ "ref": name, "user": { "login": "sadermine" }, "repo": { "id": 1 } });
+        json!({
+            "number": number,
+            "title": format!("Pull request {number}"),
+            "user": { "login": "octocat" },
+            "labels": [],
+            "head": branch("feature"),
+            "base": branch("main"),
+            "state": "closed",
+            "draft": false,
+            "merged_at": updated_at,
+            "updated_at": updated_at,
+            "html_url": format!("https://github.com/sadermine/git-viewme/pull/{number}"),
+        })
+    }
+
+    #[tokio::test]
+    async fn list_pull_requests_asks_for_merged_with_closed_and_open_alone() {
+        fake::sign_in();
+        for (state, expected) in [
+            (PullRequestState::Closed, json!(["CLOSED", "MERGED"])),
+            (PullRequestState::Open, json!(["OPEN"])),
+        ] {
+            let github = GitHub::default();
+            let first = fake::sent().len();
+            queue_an_empty_full_fetch();
+            fake::queue(200, &[("date", DATE)], "[]");
+
+            let listed = github.list_pull_requests(&repo(), state).await;
+
+            assert_eq!(listed, Ok(vec![]), "{state:?}");
+            let query: Value = serde_json::from_str(&fake::sent()[first].body).unwrap();
+            assert_eq!(query["variables"]["states"], expected, "{state:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn list_pull_requests_stops_reading_changes_at_the_first_page_that_reaches_back_past_since()
+     {
+        fake::sign_in();
+        let github = GitHub::default();
+        queue_an_empty_full_fetch();
+        fake::queue(
+            200,
+            &[
+                ("date", DATE),
+                (
+                    "link",
+                    r#"<https://api.github.com/repositories/1/pulls?state=all&page=2>; rel="next""#,
+                ),
+            ],
+            &json!([pull(7, "2026-11-01T00:00:00Z")]).to_string(),
+        );
+
+        let listed = github
+            .list_pull_requests(&repo(), PullRequestState::Closed)
+            .await;
+
+        let numbers: Vec<u32> = listed
+            .expect("the list loads")
+            .iter()
+            .map(|pull| pull.number)
+            .collect();
+        assert_eq!(numbers, [7]);
+        assert_eq!(fake::sent().len(), 2);
+    }
+}

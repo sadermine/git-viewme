@@ -245,3 +245,95 @@ struct NumbersConnection {
 struct NumberNode {
     number: u32,
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::token::fake;
+    use crate::{GitHub, IssueState, RepoRef};
+
+    const FULL_DATE: &str = "Sun, 08 Nov 2026 13:20:05 GMT";
+    const CHANGES_DATE: &str = "Sun, 08 Nov 2026 13:25:00 GMT";
+    const ETAG: &str = r#""changes-1""#;
+
+    fn repo() -> RepoRef {
+        RepoRef {
+            owner: "sadermine".into(),
+            name: "git-viewme".into(),
+        }
+    }
+
+    fn issue(number: u32, updated_at: &str) -> serde_json::Value {
+        json!({
+            "number": number,
+            "title": format!("Issue {number}"),
+            "user": { "login": "octocat" },
+            "labels": [],
+            "state": "open",
+            "updated_at": updated_at,
+            "html_url": format!("https://github.com/sadermine/git-viewme/issues/{number}"),
+        })
+    }
+
+    /// Queues a full fetch of Open holding #1 and a change answer holding #2, then lists Open.
+    async fn list_after_a_full_fetch(github: &GitHub) -> Vec<u32> {
+        fake::sign_in();
+        fake::queue(
+            200,
+            &[("date", FULL_DATE)],
+            &json!([issue(1, "2026-11-08T10:00:00Z")]).to_string(),
+        );
+        fake::queue(
+            200,
+            &[("date", CHANGES_DATE), ("etag", ETAG)],
+            &json!([issue(2, "2026-11-08T13:21:00Z")]).to_string(),
+        );
+        github
+            .list_issues(&repo(), IssueState::Open, false)
+            .await
+            .expect("the list loads")
+            .into_iter()
+            .map(|issue| issue.number)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn list_issues_after_a_full_fetch_merges_the_changes_since() {
+        let github = GitHub::default();
+
+        assert_eq!(list_after_a_full_fetch(&github).await, [2, 1]);
+
+        let sent = fake::sent();
+        assert_eq!(sent.len(), 2);
+        assert!(sent[0].url.contains("state=open"), "{}", sent[0].url);
+        assert!(
+            sent[1]
+                .url
+                .contains("state=all&since=2026-11-08T13%3A19%3A05Z"),
+            "{}",
+            sent[1].url
+        );
+        assert_eq!(sent[1].if_none_match, None);
+    }
+
+    #[tokio::test]
+    async fn list_issues_again_sends_the_same_url_with_the_etag_and_takes_a_304() {
+        let github = GitHub::default();
+        let first = list_after_a_full_fetch(&github).await;
+        fake::queue(304, &[("date", "Sun, 08 Nov 2026 13:30:00 GMT")], "");
+
+        let again = github.list_issues(&repo(), IssueState::Open, false).await;
+
+        let again: Vec<u32> = again
+            .expect("a 304 is an answer")
+            .into_iter()
+            .map(|issue| issue.number)
+            .collect();
+        assert_eq!(again, first);
+        let sent = fake::sent();
+        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[2].url, sent[1].url);
+        assert_eq!(sent[2].if_none_match.as_deref(), Some(ETAG));
+    }
+}

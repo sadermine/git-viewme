@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   BUILT_IN_TEMPLATE,
   couldBeReady,
+  dragOver,
   isFolded,
   moveTargets,
   notDone,
@@ -94,6 +95,40 @@ test('a card with no status can move to every option lane, in board order, and n
 test('a card in one of two option lanes can move to the other one only', () => {
   const shown = boardOf(['No status', null, ['b']], ['Todo', 'todo', ['a']], ['Done', 'done', []]);
   assert.deepEqual(names(moveTargets(shown, shown.columns[1])), ['Done']);
+});
+
+/** A dragover event that records whether it was canceled, which is how a browser offers a drop. */
+function dragEvent() {
+  return {
+    canceled: false,
+    preventDefault() {
+      this.canceled = true;
+    },
+    dataTransfer: { dropEffect: 'none' },
+  };
+}
+
+test('a card dragged over the lane of items with no status is not offered a drop', () => {
+  const shown = boardOf(['No status', null, []], ['Todo', 'todo', ['a']]);
+  const event = dragEvent();
+  assert.equal(dragOver(event, 'a', shown.columns[0]), false);
+  assert.equal(event.canceled, false);
+  assert.equal(event.dataTransfer.dropEffect, 'none');
+});
+
+test('a card dragged over an option lane is offered a drop', () => {
+  const shown = boardOf(['No status', null, ['a']], ['Todo', 'todo', []]);
+  const event = dragEvent();
+  assert.equal(dragOver(event, 'a', shown.columns[1]), true);
+  assert.equal(event.canceled, true);
+  assert.equal(event.dataTransfer.dropEffect, 'move');
+});
+
+test('a drag that is not a card is offered no drop on any lane', () => {
+  const shown = boardOf(['Todo', 'todo', []]);
+  const event = dragEvent();
+  assert.equal(dragOver(event, null, shown.columns[0]), false);
+  assert.equal(event.canceled, false);
 });
 
 /** A link to issue `number`, whose card is `itemId`, or null when it is not on the board. */

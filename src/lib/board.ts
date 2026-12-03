@@ -31,6 +31,15 @@ export function moveTargets(board: Board, column: Column): Column[] {
   return board.columns.filter((target) => target !== column && target.option_id !== null);
 }
 
+/** Whether the lane takes the card being dragged over it. A browser offers a drop only when the
+ *  dragover event is canceled, so the app's own lane of items with no status never cancels it. */
+export function dragOver(event: DragEvent, dragging: string | null, column: Column): boolean {
+  if (dragging === null || column.option_id === null) return false;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  return true;
+}
+
 /** What a lane means to the Readiness view, by its name, trimmed and in any case. The app's own
  *  lane of items with no status is none of them. */
 export type LaneKind = 'backlog' | 'ready' | 'done';
