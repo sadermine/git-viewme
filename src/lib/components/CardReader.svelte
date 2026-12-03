@@ -3,6 +3,8 @@
   import LoadView from '#lib/components/LoadView.svelte';
   import { opensOnGitHub, otherFields, statusOf } from '#lib/reader.ts';
   import type { Load } from '#lib/session.svelte.ts';
+  import { settings } from '#lib/settings.svelte.ts';
+  import { wordWrap } from '#lib/settings.ts';
   import type { CardDetail, PullRequestStatus } from '#lib/types.ts';
 
   let {
@@ -82,7 +84,7 @@
     <LoadView {load}>
       {#snippet children(detail)}
         {@const content = detail.content}
-        <div class="content" {@attach guardLinks}>
+        <div class="content" class:nowrap={!wordWrap(settings.preferences)} {@attach guardLinks}>
           <div class="facts">
             {#if content.kind === 'issue'}
               <div class="row">
@@ -282,8 +284,12 @@
   .markdown :global(pre) {
     padding: 8px;
     overflow: auto;
+    white-space: pre-wrap;
     border-radius: 4px;
     background: var(--bg-chrome);
+  }
+  .content.nowrap .markdown :global(pre) {
+    white-space: pre;
   }
   .markdown :global(code) {
     font-size: 12px;

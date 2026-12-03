@@ -36,6 +36,13 @@ export function refreshAfter(preferences: Preferences | null): number | null {
   return preferences.auto_refresh_minutes * 60_000;
 }
 
+/** Whether long lines in the Files view and in a card's code blocks wrap. Until the settings have
+ *  loaded, or when they cannot be read, they wrap, as core's default does, so a file opened before
+ *  the settings load does not jump from scrolling to wrapped. */
+export function wordWrap(preferences: Preferences | null): boolean {
+  return preferences?.word_wrap ?? true;
+}
+
 /** A part of a lane card: `open` is the button that opens the card on GitHub, `move` its Move to
  *  control, and `labels` its labels when they sit outside `open`. */
 export type CardPart = 'open' | 'move' | 'labels';

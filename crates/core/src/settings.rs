@@ -115,6 +115,9 @@ pub struct Preferences {
     pub start_folded_lanes: Vec<String>,
     /// The same for the Readiness mode.
     pub start_folded_readiness: Vec<String>,
+    /// Whether long lines in the Files view and in a card's code blocks wrap rather than scroll
+    /// sideways.
+    pub word_wrap: bool,
 }
 
 impl Default for Preferences {
@@ -125,6 +128,7 @@ impl Default for Preferences {
             auto_refresh_minutes: RefreshMinutes::default(),
             start_folded_lanes: Vec::new(),
             start_folded_readiness: vec!["Done".to_owned()],
+            word_wrap: true,
         }
     }
 }
@@ -242,6 +246,7 @@ mod tests {
             auto_refresh_minutes: RefreshMinutes::try_from(12).unwrap(),
             start_folded_lanes: vec!["In progress".to_owned()],
             start_folded_readiness: Vec::new(),
+            word_wrap: false,
         }
     }
 
