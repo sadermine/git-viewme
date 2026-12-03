@@ -8,7 +8,7 @@ use reqwest::{RequestBuilder, Response, StatusCode, Url};
 use serde_json::{Value, json};
 
 use crate::lists::{IssueCache, ListCache, PullRequestCache};
-use crate::token::{delete_token, http, send_authorized};
+use crate::token::{delete_token, http, send_with_token};
 use crate::{CoreError, RepoRef, error_for_graphql, error_for_status};
 
 const API: &str = "https://api.github.com";
@@ -110,7 +110,7 @@ impl GitHub {
         let request = request
             .header("X-GitHub-Api-Version", "2022-11-28")
             .build()?;
-        let response = send_authorized(request).await?;
+        let response = send_with_token(request).await?;
         let status = response.status();
         if is_answer(status) {
             return Ok(response);

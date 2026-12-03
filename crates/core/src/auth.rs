@@ -4,7 +4,7 @@ use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use crate::github::now;
-use crate::token::{AccessToken, send_plain, store_token};
+use crate::token::{AccessToken, send_without_token, store_token};
 use crate::{ClientId, CoreError, GitHub, client_id};
 
 const SCOPES: &str = "repo project";
@@ -42,7 +42,7 @@ impl GitHub {
             .header("Accept", "application/json")
             .form(&[("client_id", client_id), ("scope", SCOPES)])
             .build()?;
-        let response = send_plain(request).await?;
+        let response = send_without_token(request).await?;
         let status = response.status();
         // GitHub answers an unknown client ID with 404 and {"error":"Not Found"}.
         if status == StatusCode::NOT_FOUND {
@@ -81,7 +81,10 @@ impl GitHub {
                     ("grant_type", DEVICE_GRANT),
                 ])
                 .build()?;
-            let reply = send_plain(request).await?.json::<TokenReply>().await?;
+            let reply = send_without_token(request)
+                .await?
+                .json::<TokenReply>()
+                .await?;
             match reply {
                 TokenReply::Token { access_token } => {
                     self.account_changed();

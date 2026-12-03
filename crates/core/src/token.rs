@@ -19,7 +19,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A GitHub OAuth token. It has no `Serialize` and its `Debug` hides the value, so no Tauri
 /// command can return it and no log line can print it. Its value and `load_token` are private to
-/// this module, so the only way another file can use the token is `send_authorized`.
+/// this module, so the only way another file can use the token is `send_with_token`.
 pub(crate) struct AccessToken(String);
 
 impl AccessToken {
@@ -57,7 +57,7 @@ pub(crate) fn store_token(token: &AccessToken) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The client that sends the token. It lives here so that no caller can hand `send_authorized` a
+/// The client that sends the token. It lives here so that no caller can hand `send_with_token` a
 /// client that resolves the API host to another address or accepts any certificate. Every request
 /// on it, authorized or not, gives up after `REQUEST_TIMEOUT`, so a reply that never comes ends in
 /// `CoreError::Network` rather than a wait that lasts until the app closes.
@@ -69,8 +69,9 @@ static HTTP: LazyLock<Client> = LazyLock::new(|| {
         .expect("the HTTP client builds with static settings")
 });
 
-/// A handle to the client `send_authorized` uses, for building requests only. Send every request
-/// through `send_authorized`, or `send_plain` when it carries no token, never on the client itself.
+/// A handle to the client `send_with_token` uses, for building requests only. Send every request
+/// through `send_with_token`, or `send_without_token` when it carries no token, never on the
+/// client itself.
 pub(crate) fn http() -> Client {
     HTTP.clone()
 }
@@ -78,12 +79,12 @@ pub(crate) fn http() -> Client {
 /// Sends a request for GitHub's API with the stored token. It returns only the response, so no
 /// caller can read the token back from the request's headers. A request for any other host is
 /// refused before the store is read.
-pub(crate) async fn send_authorized(request: Request) -> Result<Response, CoreError> {
+pub(crate) async fn send_with_token(request: Request) -> Result<Response, CoreError> {
     execute(authorize(request)?).await
 }
 
 /// Sends a request with no token, such as sign-in's two `POST`s to `github.com`.
-pub(crate) async fn send_plain(request: Request) -> Result<Response, CoreError> {
+pub(crate) async fn send_without_token(request: Request) -> Result<Response, CoreError> {
     execute(request).await
 }
 
@@ -273,7 +274,7 @@ mod tests {
 
     #[tokio::test]
     async fn fake_wire_with_no_answer_queued_is_an_error_naming_the_request() {
-        let sent = send_plain(request("https://github.com/login/device/code")).await;
+        let sent = send_without_token(request("https://github.com/login/device/code")).await;
         assert_eq!(
             sent.err(),
             Some(CoreError::other(
