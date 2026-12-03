@@ -455,8 +455,8 @@ test('notDone_board_with_no_done_lane_counts_every_card', () => {
 });
 
 test('notDone_leaves_out_the_done_lane_matched_trimmed_in_any_case', () => {
-  const shown = board({ Backlog: ['a', 'b'], Ready: ['c'], ' done ': ['d', 'e', 'f'] });
-  const others = shown.columns.filter((column) => column.name !== ' done ').reduce((sum, column) => sum + column.cards.length, 0);
+  const shown = board({ Backlog: ['a', 'b'], Ready: ['c'], ' Done ': ['d', 'e', 'f'] });
+  const others = shown.columns.filter((column) => column.name !== ' Done ').reduce((sum, column) => sum + column.cards.length, 0);
   assert.equal(notDone(shown), others);
   assert.equal(notDone(shown), 3);
 });
