@@ -7,6 +7,7 @@
     isFolded,
     laneKey,
     laneKind,
+    dragOver,
     laneOf,
     moveTargets,
     notDone,
@@ -239,11 +240,8 @@
     dropTarget = null;
   }
 
-  function dragOver(event: DragEvent, column: Column) {
-    if (dragging === null || column.option_id === null) return;
-    event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-    dropTarget = column;
+  function dragOverLane(event: DragEvent, column: Column) {
+    if (dragOver(event, dragging, column)) dropTarget = column;
   }
 
   function dragLeave(event: DragEvent, column: Column) {
@@ -499,7 +497,7 @@
                       !blocker &&
                       column.cards.some((each) => near.waiting.has(each.item_id) || each.item_id === selected)}
                     aria-label={column.name}
-                    ondragover={(event) => dragOver(event, column)}
+                    ondragover={(event) => dragOverLane(event, column)}
                     ondragleave={(event) => dragLeave(event, column)}
                     ondrop={(event) => drop(event, value, column)}
                   >
@@ -520,7 +518,7 @@
                     class:readiness
                     class:target={dropTarget === column}
                     aria-label={column.name}
-                    ondragover={(event) => dragOver(event, column)}
+                    ondragover={(event) => dragOverLane(event, column)}
                     ondragleave={(event) => dragLeave(event, column)}
                     ondrop={(event) => drop(event, value, column)}
                   >
