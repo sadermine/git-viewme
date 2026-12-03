@@ -45,6 +45,8 @@ fn render_markdown_image_becomes_a_link_to_its_source() {
         inside_a_link,
         "<p><a href=\"https://github.com/o/r\">badge</a></p>\n"
     );
+    let link_in_alt_text = html("![[x](https://a.com)](https://b.com)");
+    assert_eq!(link_in_alt_text, "<p><a href=\"https://b.com\">x</a></p>\n");
     let not_a_web_address = html("![x](data:image/png;base64,AAAA)");
     assert_eq!(not_a_web_address, "<p>x</p>\n");
 }

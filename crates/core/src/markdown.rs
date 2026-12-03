@@ -41,20 +41,12 @@ pub fn render_markdown(markdown: &str) -> RenderedHtml {
             title,
             id,
         }) => open(&mut opened, link_type, dest_url, title, id),
-        // An image inside a kept link stays its alt text, since a link cannot hold a link.
         Event::Start(Tag::Image {
             link_type,
             dest_url,
             title,
             id,
-        }) => {
-            if opened.iter().any(|link| matches!(link, Opened::Link)) {
-                opened.push(Opened::Dropped);
-                None
-            } else {
-                open(&mut opened, link_type, dest_url, title, id)
-            }
-        }
+        }) => open(&mut opened, link_type, dest_url, title, id),
         Event::End(TagEnd::Link | TagEnd::Image) => match opened.pop() {
             Some(Opened::Link) => Some(Event::End(TagEnd::Link)),
             _ => None,
@@ -73,7 +65,8 @@ fn open<'a>(
     title: CowStr<'a>,
     id: CowStr<'a>,
 ) -> Option<Event<'a>> {
-    if is_web_address(&dest_url) {
+    // A link or image inside a kept link stays its text, since a link cannot hold a link.
+    if is_web_address(&dest_url) && !opened.iter().any(|link| matches!(link, Opened::Link)) {
         opened.push(Opened::Link);
         Some(Event::Start(Tag::Link {
             link_type,
