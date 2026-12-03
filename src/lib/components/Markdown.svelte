@@ -1,6 +1,8 @@
 <script lang="ts">
   import * as api from '#lib/api.ts';
   import { opensOnGitHub } from '#lib/reader.ts';
+  import { settings } from '#lib/settings.svelte.ts';
+  import { wordWrap } from '#lib/settings.ts';
   import type { RenderedHtml } from '#lib/types.ts';
 
   let { html }: { html: RenderedHtml } = $props();
@@ -25,7 +27,7 @@
 </script>
 
 <!-- RenderedHtml from core's render_markdown: raw HTML shown as text, http and https links only. -->
-<div class="markdown" {@attach guardLinks}>{@html html}</div>
+<div class="markdown" class:nowrap={!wordWrap(settings.preferences)} {@attach guardLinks}>{@html html}</div>
 
 <style>
   .markdown {
@@ -38,8 +40,12 @@
   .markdown :global(pre) {
     padding: 8px;
     overflow: auto;
+    white-space: pre-wrap;
     border-radius: 4px;
     background: var(--bg-chrome);
+  }
+  .markdown.nowrap :global(pre) {
+    white-space: pre;
   }
   .markdown :global(code) {
     font-size: 12px;

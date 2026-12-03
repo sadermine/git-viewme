@@ -7,6 +7,7 @@
   import { chain } from '#lib/refresh.ts';
   import { Load } from '#lib/session.svelte.ts';
   import { settings } from '#lib/settings.svelte.ts';
+  import { wordWrap } from '#lib/settings.ts';
   import type { TreeEntry } from '#lib/types.ts';
   import type { ViewProps } from '#lib/views.ts';
 
@@ -156,9 +157,14 @@
                   </div>
                 {:else if file.kind === 'text'}
                   {@const numbered = lines(file.text)}
+                  <!-- Each line's number is a CSS counter in .line::before, so a wrapped line keeps one
+                       number beside its first row and copied text holds no numbers. -->
                   <div class="code mono">
-                    <pre class="gutter" aria-hidden="true">{numbered.map((_, i) => i + 1).join('\n')}</pre>
-                    <pre class="text">{numbered.join('\n')}</pre>
+                    <div class="lines" class:wrap={wordWrap(settings.preferences)} style:--digits={String(numbered.length).length}>
+                      {#each numbered as text, i (i)}
+                        <div class="line"><span>{#if text === ''}<br />{:else}{text}{/if}</span></div>
+                      {/each}
+                    </div>
                   </div>
                 {:else if file.kind === 'binary'}
                   <Notice title="Binary file not shown">{formatSize(file.size)}</Notice>
@@ -281,29 +287,44 @@
   }
   .code {
     flex: 1;
-    display: flex;
-    align-items: flex-start;
     overflow: auto;
     min-height: 0;
   }
-  pre {
-    margin: 0;
-    padding: 8px 12px;
+  .lines {
+    counter-reset: line;
+    padding: 8px 0;
     line-height: 1.5;
   }
-  .gutter {
+  .lines:not(.wrap) {
+    /* Every line as wide as the longest, so a number stays pinned over the whole scroll. */
+    width: max-content;
+    min-width: 100%;
+  }
+  .line {
+    display: flex;
+    counter-increment: line;
+  }
+  .line::before {
+    content: counter(line) / "";
     position: sticky;
     left: 0;
     flex: none;
-    min-height: 100%;
+    width: calc(var(--digits) * 1ch);
+    padding: 0 12px;
     text-align: right;
     color: var(--text-muted);
     background: var(--bg-chrome);
     border-right: 1px solid var(--border);
     user-select: none;
   }
-  .text {
-    flex: 1;
+  .line span {
+    padding: 0 12px;
     white-space: pre;
+  }
+  .wrap .line span {
+    flex: 1;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 </style>

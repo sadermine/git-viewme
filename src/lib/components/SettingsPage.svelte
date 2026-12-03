@@ -114,6 +114,14 @@
     </fieldset>
 
     <fieldset>
+      <legend>Text</legend>
+      <label class="choice">
+        <input type="checkbox" checked={preferences.word_wrap} onchange={(event) => void save({ word_wrap: event.currentTarget.checked })} />
+        <span>Word wrap<span class="muted detail">Long lines in the Files view and in code blocks wrap instead of scrolling sideways. Saved as soon as you change it.</span></span>
+      </label>
+    </fieldset>
+
+    <fieldset>
       <legend>Markdown files</legend>
       <p class="muted">How the Files view opens a Markdown file. Preview and Source switch between the two either way.</p>
       <label class="choice">
