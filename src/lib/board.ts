@@ -106,6 +106,12 @@ export function laneOf(board: Board, itemId: string): Column | undefined {
   return board.columns.find((column) => column.cards.some((card) => card.item_id === itemId));
 }
 
+/** The cards on the board whose lane is not Done, as `laneKind` decides it, so the count and the
+ *  Readiness view agree on which lane is Done. The app's own lane of items with no status counts. */
+export function notDone(board: Board): number {
+  return board.columns.reduce((sum, column) => (laneKind(column) === 'done' ? sum : sum + column.cards.length), 0);
+}
+
 /** A blocker is cleared when its issue is closed or its card is in a Done lane. Its lane is read
  *  from the board on screen, so a card moved in the app changes the cards that wait on it at once. */
 function cleared(board: Board, link: IssueLink): boolean {
