@@ -5,7 +5,7 @@
 
   let { html }: { html: RenderedHtml } = $props();
 
-  /** A link in rendered Markdown never navigates the window: every anchor's default is cancelled,
+  /** A link in rendered Markdown never navigates the window: every anchor's default is canceled,
    *  and a GitHub link opens in the system browser. */
   function guardLinks(element: HTMLElement) {
     const follow = (event: MouseEvent) => {
