@@ -1,13 +1,16 @@
 use std::sync::LazyLock;
 use std::time::Duration;
 
+#[cfg(not(test))]
 use keyring::{Entry, Error as KeyringError};
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use reqwest::{Client, Request, Response};
 
 use crate::CoreError;
 
+#[cfg(not(test))]
 const SERVICE: &str = "git-viewme";
+#[cfg(not(test))]
 const ACCOUNT: &str = "github";
 const API_HOST: &str = "api.github.com";
 
@@ -31,16 +34,27 @@ impl std::fmt::Debug for AccessToken {
     }
 }
 
+#[cfg(not(test))]
 fn entry() -> Result<Entry, CoreError> {
     Entry::new(SERVICE, ACCOUNT).map_err(store_error)
 }
 
+#[cfg(not(test))]
 fn store_error(error: KeyringError) -> CoreError {
     CoreError::other(format!("The credential store failed: {error}"))
 }
 
+#[cfg(not(test))]
 pub(crate) fn store_token(token: &AccessToken) -> Result<(), CoreError> {
     entry()?.set_password(&token.0).map_err(store_error)
+}
+
+/// Under `cfg(test)` the store is a thread-local value, so no unit test reads or writes the
+/// user's real token.
+#[cfg(test)]
+pub(crate) fn store_token(token: &AccessToken) -> Result<(), CoreError> {
+    fake::STORED.with_borrow_mut(|stored| *stored = Some(token.0.clone()));
+    Ok(())
 }
 
 /// The client that sends the token. It lives here so that no caller can hand `send_authorized` a
@@ -65,7 +79,24 @@ pub(crate) fn http() -> Client {
 /// caller can read the token back from the request's headers. A request for any other host is
 /// refused before the store is read.
 pub(crate) async fn send_authorized(request: Request) -> Result<Response, CoreError> {
-    Ok(HTTP.execute(authorize(request)?).await?)
+    execute(authorize(request)?).await
+}
+
+/// Sends a request with no token, such as sign-in's two `POST`s to `github.com`.
+pub(crate) async fn send_plain(request: Request) -> Result<Response, CoreError> {
+    execute(request).await
+}
+
+/// The one place a request leaves the app.
+#[cfg(not(test))]
+async fn execute(request: Request) -> Result<Response, CoreError> {
+    Ok(HTTP.execute(request).await?)
+}
+
+/// Under `cfg(test)` a request takes the next answer a test queued, and nothing is sent.
+#[cfg(test)]
+async fn execute(request: Request) -> Result<Response, CoreError> {
+    fake::answer(&request)
 }
 
 fn authorize(request: Request) -> Result<Request, CoreError> {
@@ -94,6 +125,7 @@ fn with_token(mut request: Request, token: &AccessToken) -> Result<Request, Core
     Ok(request)
 }
 
+#[cfg(not(test))]
 fn load_token() -> Result<Option<AccessToken>, CoreError> {
     match entry()?.get_password() {
         Ok(value) => Ok(Some(AccessToken(value))),
@@ -102,15 +134,102 @@ fn load_token() -> Result<Option<AccessToken>, CoreError> {
     }
 }
 
+#[cfg(test)]
+fn load_token() -> Result<Option<AccessToken>, CoreError> {
+    Ok(fake::STORED.with_borrow(Clone::clone).map(AccessToken))
+}
+
 pub fn is_signed_in() -> Result<bool, CoreError> {
     load_token().map(|token| token.is_some())
 }
 
 /// Succeeds when no token is stored, so signing out twice is not an error.
+#[cfg(not(test))]
 pub fn delete_token() -> Result<(), CoreError> {
     match entry()?.delete_credential() {
         Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
         Err(error) => Err(store_error(error)),
+    }
+}
+
+#[cfg(test)]
+pub fn delete_token() -> Result<(), CoreError> {
+    fake::STORED.with_borrow_mut(|stored| *stored = None);
+    Ok(())
+}
+
+/// The credential store and the wire for unit tests. Each is thread-local, so a test that drives
+/// `GitHub` runs on `#[tokio::test]`'s default current-thread runtime. It hands back what each
+/// request sent but never its `Authorization` header, so the token stays in this module.
+#[cfg(test)]
+pub(crate) mod fake {
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+
+    use reqwest::{Request, Response};
+
+    use super::{AccessToken, store_token};
+    use crate::CoreError;
+
+    thread_local! {
+        pub(super) static STORED: RefCell<Option<String>> = const { RefCell::new(None) };
+        static ANSWERS: RefCell<VecDeque<http::Response<String>>> =
+            const { RefCell::new(VecDeque::new()) };
+        static SENT: RefCell<Vec<Sent>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// What one request sent, without its token.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub(crate) struct Sent {
+        pub(crate) method: String,
+        pub(crate) url: String,
+        pub(crate) if_none_match: Option<String>,
+        pub(crate) body: String,
+    }
+
+    /// Puts a token in the store, as a finished sign-in does.
+    pub(crate) fn sign_in() {
+        store_token(&AccessToken::new("gho_test".to_owned())).expect("the fake store takes it");
+    }
+
+    /// Queues the answer to the next request sent.
+    pub(crate) fn queue(status: u16, headers: &[(&str, &str)], body: &str) {
+        let mut answer = http::Response::builder().status(status);
+        for (name, value) in headers {
+            answer = answer.header(*name, *value);
+        }
+        let answer = answer
+            .body(body.to_owned())
+            .expect("the test answer is a valid response");
+        ANSWERS.with_borrow_mut(|answers| answers.push_back(answer));
+    }
+
+    /// Every request sent so far, oldest first.
+    pub(crate) fn sent() -> Vec<Sent> {
+        SENT.with_borrow(Clone::clone)
+    }
+
+    pub(super) fn answer(request: &Request) -> Result<Response, CoreError> {
+        let sent = Sent {
+            method: request.method().to_string(),
+            url: request.url().to_string(),
+            if_none_match: request
+                .headers()
+                .get("if-none-match")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned),
+            body: request
+                .body()
+                .and_then(reqwest::Body::as_bytes)
+                .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+                .unwrap_or_default(),
+        };
+        let label = format!("{} {}", sent.method, sent.url);
+        SENT.with_borrow_mut(|all| all.push(sent));
+        ANSWERS
+            .with_borrow_mut(VecDeque::pop_front)
+            .map(Response::from)
+            .ok_or_else(|| CoreError::other(format!("No answer queued for {label}")))
     }
 }
 
@@ -150,6 +269,18 @@ mod tests {
         let value = &request.headers()[AUTHORIZATION];
         assert_eq!(value, "Bearer gho_test");
         assert!(value.is_sensitive());
+    }
+
+    #[tokio::test]
+    async fn fake_wire_with_no_answer_queued_is_an_error_naming_the_request() {
+        let sent = send_plain(request("https://github.com/login/device/code")).await;
+        assert_eq!(
+            sent.err(),
+            Some(CoreError::other(
+                "No answer queued for GET https://github.com/login/device/code"
+            ))
+        );
+        assert_eq!(fake::sent().len(), 1);
     }
 
     #[tokio::test(start_paused = true)]

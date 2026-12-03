@@ -4,8 +4,8 @@ use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use crate::github::now;
-use crate::token::{AccessToken, store_token};
-use crate::{CoreError, GitHub, client_id};
+use crate::token::{AccessToken, send_plain, store_token};
+use crate::{ClientId, CoreError, GitHub, client_id};
 
 const SCOPES: &str = "repo project";
 const DEVICE_CODE_URL: &str = "https://github.com/login/device/code";
@@ -26,14 +26,23 @@ impl GitHub {
     /// denies, or the code expires.
     pub async fn sign_in(&self, on_prompt: impl FnOnce(DevicePrompt)) -> Result<(), CoreError> {
         let client_id = client_id()?.ok_or(CoreError::NoClientId)?;
+        self.sign_in_with(&client_id, on_prompt).await
+    }
+
+    /// `sign_in` with the client ID given, so a test need not read the settings folder.
+    async fn sign_in_with(
+        &self,
+        client_id: &ClientId,
+        on_prompt: impl FnOnce(DevicePrompt),
+    ) -> Result<(), CoreError> {
         let client_id = client_id.as_str();
-        let response = self
+        let request = self
             .http
             .post(DEVICE_CODE_URL)
             .header("Accept", "application/json")
             .form(&[("client_id", client_id), ("scope", SCOPES)])
-            .send()
-            .await?;
+            .build()?;
+        let response = send_plain(request).await?;
         let status = response.status();
         // GitHub answers an unknown client ID with 404 and {"error":"Not Found"}.
         if status == StatusCode::NOT_FOUND {
@@ -62,7 +71,7 @@ impl GitHub {
             if now() >= deadline {
                 return Err(expired());
             }
-            let reply = self
+            let request = self
                 .http
                 .post(TOKEN_URL)
                 .header("Accept", "application/json")
@@ -71,10 +80,8 @@ impl GitHub {
                     ("device_code", code.device_code.as_str()),
                     ("grant_type", DEVICE_GRANT),
                 ])
-                .send()
-                .await?
-                .json::<TokenReply>()
-                .await?;
+                .build()?;
+            let reply = send_plain(request).await?.json::<TokenReply>().await?;
             match reply {
                 TokenReply::Token { access_token } => {
                     self.account_changed();
@@ -142,6 +149,8 @@ struct ErrorReply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::token::fake;
+    use crate::{IssueState, RepoRef, is_signed_in};
 
     fn reply(error: &str) -> ErrorReply {
         ErrorReply {
@@ -171,6 +180,60 @@ mod tests {
         assert_ne!(
             sign_in_error(&reply("access_denied")),
             CoreError::ClientIdRejected
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sign_in_with_drops_the_cached_lists_before_it_stores_the_token() {
+        let github = GitHub::default();
+        let repo = RepoRef {
+            owner: "sadermine".into(),
+            name: "git-viewme".into(),
+        };
+        github.issue_cache(&repo).try_lock().unwrap().replace(
+            IssueState::Open,
+            vec![],
+            "2026-11-08T12:00:00Z".into(),
+        );
+        fake::queue(
+            200,
+            &[("content-type", "application/json")],
+            r#"{"device_code":"dc","user_code":"ABCD-1234","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}"#,
+        );
+        fake::queue(
+            200,
+            &[("content-type", "application/json")],
+            r#"{"access_token":"gho_new","token_type":"bearer","scope":"repo,project"}"#,
+        );
+        let mut prompt = None;
+
+        let signed_in = github
+            .sign_in_with(&ClientId::parse("test-client").unwrap(), |shown| {
+                prompt = Some(shown.user_code);
+            })
+            .await;
+
+        assert_eq!(signed_in, Ok(()));
+        assert_eq!(prompt.as_deref(), Some("ABCD-1234"));
+        assert!(
+            github
+                .issue_cache(&repo)
+                .try_lock()
+                .unwrap()
+                .list(IssueState::Open)
+                .is_none()
+        );
+        assert_eq!(is_signed_in(), Ok(true));
+        let sent: Vec<_> = fake::sent()
+            .into_iter()
+            .map(|sent| (sent.method, sent.url))
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                ("POST".to_owned(), DEVICE_CODE_URL.to_owned()),
+                ("POST".to_owned(), TOKEN_URL.to_owned()),
+            ]
         );
     }
 }
