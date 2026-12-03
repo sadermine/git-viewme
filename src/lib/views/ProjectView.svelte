@@ -4,10 +4,10 @@
   import {
     BUILT_IN_TEMPLATE,
     blockersLeft,
+    dragOver,
     isFolded,
     laneKey,
     laneKind,
-    dragOver,
     laneOf,
     moveTargets,
     notDone,
