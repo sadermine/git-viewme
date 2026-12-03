@@ -9,6 +9,7 @@
     laneKind,
     laneOf,
     moveTargets,
+    notDone,
     placeCard,
     related,
     sections,
@@ -426,7 +427,7 @@
     {#snippet children(value)}
       <div class="project" bind:this={root}>
         <div class="toolbar">
-          {#if project !== null}<h2 class="project-title">{project.title}</h2>{/if}
+          {#if project !== null}<h2 class="project-title">{project.title}</h2><span class="not-done">· {notDone(value)} not done</span>{/if}
           {#if mode === 'readiness'}
             <button class="toggle" aria-pressed={upNextShown} onclick={() => (upNextShown = !upNextShown)}>Up next</button>
           {/if}
@@ -589,6 +590,12 @@
     font-size: 13px;
     font-weight: 600;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .not-done {
+    flex: none;
+    color: var(--text-muted);
+    font-size: 12px;
     white-space: nowrap;
   }
   .toggle {

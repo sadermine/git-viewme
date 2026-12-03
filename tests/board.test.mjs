@@ -5,6 +5,7 @@ import {
   couldBeReady,
   isFolded,
   moveTargets,
+  notDone,
   pickReason,
   placeCard,
   related,
@@ -447,4 +448,33 @@ test('related_a_done_card_has_no_blockers_and_waits_on_nothing', () => {
   const shown = blockedBy(board({ Ready: ['a', 'b'], Done: ['nine'] }), 'nine', link(2, 'open', 'b'));
   assert.deepEqual(groups(related(shown, 'nine')), { blockers: [], waiting: [] });
   assert.deepEqual(groups(related(shown, 'b')), { blockers: [], waiting: [] });
+});
+
+test('notDone_board_with_no_done_lane_counts_every_card', () => {
+  assert.equal(notDone(board({ Backlog: ['a', 'b'], Ready: ['c'], 'In progress': [] })), 3);
+});
+
+test('notDone_leaves_out_the_done_lane_matched_trimmed_in_any_case', () => {
+  const shown = board({ Backlog: ['a', 'b'], Ready: ['c'], ' Done ': ['d', 'e', 'f'] });
+  const others = shown.columns.filter((column) => column.name !== ' Done ').reduce((sum, column) => sum + column.cards.length, 0);
+  assert.equal(notDone(shown), others);
+  assert.equal(notDone(shown), 3);
+});
+
+test('notDone_board_with_every_card_in_done_is_zero', () => {
+  assert.equal(notDone(board({ Ready: [], Done: ['a', 'b'] })), 0);
+});
+
+test('notDone_counts_an_option_named_no_status_and_the_apps_own_lane', () => {
+  const shown = boardOf(['No status', 'opt', ['a', 'b']], ['Status not set', null, ['c']], ['Done', 'done', ['d']]);
+  assert.equal(notDone(shown), 3);
+});
+
+test('notDone_drops_by_one_when_a_card_moves_to_done_and_rises_when_it_moves_back', () => {
+  const shown = board({ Ready: ['a', 'b'], Done: ['c'] });
+  assert.equal(notDone(shown), 2);
+  placeCard(shown, 'a', 'Done');
+  assert.equal(notDone(shown), 1);
+  placeCard(shown, 'a', 'Ready');
+  assert.equal(notDone(shown), 2);
 });
