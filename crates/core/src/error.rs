@@ -18,7 +18,7 @@ pub enum CoreError {
     /// that asked for `read:project`. Signing in again grants it. The stored token is kept.
     MissingScope,
     /// GitHub refused the request, such as a change to a project the user can only read, or a read
-    /// from an organisation that enforces SAML single sign-on. `message` is GitHub's reason.
+    /// from an organization that enforces SAML single sign-on. `message` is GitHub's reason.
     Forbidden {
         message: String,
     },

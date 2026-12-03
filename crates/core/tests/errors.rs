@@ -118,7 +118,7 @@ fn error_for_graphql_forbidden_mutation_is_forbidden() {
 
 #[test]
 fn error_for_graphql_saml_protected_read_is_forbidden_with_githubs_reason() {
-    // The shape GitHub sends for a read from an organisation that enforces SAML single sign-on.
+    // The shape GitHub sends for a read from an organization that enforces SAML single sign-on.
     let body = r#"{"data":{"organization":null},"errors":[{"type":"FORBIDDEN","path":["organization"],"extensions":{"saml_failure":true},"locations":[{"line":2,"column":3}],"message":"Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization."}]}"#;
 
     assert_eq!(

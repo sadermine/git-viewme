@@ -98,7 +98,7 @@ fn expired() -> CoreError {
 fn sign_in_error(reply: &ErrorReply) -> CoreError {
     match reply.error.as_str() {
         "expired_token" => expired(),
-        "access_denied" => CoreError::other("Sign-in was cancelled on GitHub."),
+        "access_denied" => CoreError::other("Sign-in was canceled on GitHub."),
         "incorrect_client_credentials" | "device_flow_disabled" | "unauthorized_client" => {
             CoreError::ClientIdRejected
         }
@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn sign_in_error_for_a_cancelled_sign_in_is_not_client_id_rejected() {
+    fn sign_in_error_for_a_canceled_sign_in_is_not_client_id_rejected() {
         assert_ne!(
             sign_in_error(&reply("access_denied")),
             CoreError::ClientIdRejected
