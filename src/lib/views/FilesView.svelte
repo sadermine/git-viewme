@@ -229,7 +229,7 @@
     counter-increment: line;
   }
   .line::before {
-    content: counter(line);
+    content: counter(line) / "";
     position: sticky;
     left: 0;
     flex: none;
