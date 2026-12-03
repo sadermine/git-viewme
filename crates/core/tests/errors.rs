@@ -105,13 +105,13 @@ fn error_for_graphql_insufficient_scopes_is_missing_scope() {
 
 #[test]
 fn error_for_graphql_forbidden_mutation_is_forbidden() {
-    // Recorded from a clearProjectV2ItemFieldValue on a public project the account cannot write.
-    let body = r#"{"data":{"clearProjectV2ItemFieldValue":null},"errors":[{"type":"FORBIDDEN","path":["clearProjectV2ItemFieldValue"],"locations":[{"line":1,"column":12}],"message":"sader-agents does not have the correct permissions to execute `ClearProjectV2ItemFieldValue`"}]}"#;
+    // Recorded from the app's updateProjectV2ItemFieldValue on a project the account can only read.
+    let body = r#"{"data":{"updateProjectV2ItemFieldValue":null},"errors":[{"type":"FORBIDDEN","path":["updateProjectV2ItemFieldValue"],"locations":[{"line":3,"column":3}],"message":"sader-agents does not have the correct permissions to execute `UpdateProjectV2ItemFieldValue`"}]}"#;
 
     assert_eq!(
         error_for_graphql(body, None, NOW),
         Err(CoreError::Forbidden {
-            message: "sader-agents does not have the correct permissions to execute `ClearProjectV2ItemFieldValue`".to_owned()
+            message: "sader-agents does not have the correct permissions to execute `UpdateProjectV2ItemFieldValue`".to_owned()
         })
     );
 }
