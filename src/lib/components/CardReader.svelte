@@ -1,10 +1,9 @@
 <script lang="ts">
   import * as api from '#lib/api.ts';
   import LoadView from '#lib/components/LoadView.svelte';
-  import { opensOnGitHub, otherFields, statusOf } from '#lib/reader.ts';
+  import Markdown from '#lib/components/Markdown.svelte';
+  import { otherFields, statusOf } from '#lib/reader.ts';
   import type { Load } from '#lib/session.svelte.ts';
-  import { settings } from '#lib/settings.svelte.ts';
-  import { wordWrap } from '#lib/settings.ts';
   import type { CardDetail, PullRequestStatus } from '#lib/types.ts';
 
   let {
@@ -27,24 +26,6 @@
 
   const formatTime = (iso: string) =>
     new Date(iso).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
-  /** A link in a body or comment never navigates the window: every anchor's default is cancelled,
-   *  and a GitHub link opens in the system browser. */
-  function guardLinks(element: HTMLElement) {
-    const follow = (event: MouseEvent) => {
-      const anchor = (event.target as Element | null)?.closest('a');
-      if (anchor === null || anchor === undefined) return;
-      event.preventDefault();
-      const href = anchor.getAttribute('href');
-      if (href !== null && opensOnGitHub(href)) void api.openExternal(href);
-    };
-    element.addEventListener('click', follow);
-    element.addEventListener('auxclick', follow);
-    return () => {
-      element.removeEventListener('click', follow);
-      element.removeEventListener('auxclick', follow);
-    };
-  }
 
   function focusClose(element: HTMLElement) {
     element.focus();
@@ -84,7 +65,7 @@
     <LoadView {load}>
       {#snippet children(detail)}
         {@const content = detail.content}
-        <div class="content" class:nowrap={!wordWrap(settings.preferences)} {@attach guardLinks}>
+        <div class="content">
           <div class="facts">
             {#if content.kind === 'issue'}
               <div class="row">
@@ -117,8 +98,7 @@
             {/each}
           </div>
           {#if content.kind !== 'hidden'}
-            <!-- RenderedHtml from core's render_markdown: raw HTML shown as text, http and https links only. -->
-            <div class="markdown">{@html content.body}</div>
+            <Markdown html={content.body} />
           {/if}
           {#if content.kind === 'issue' || content.kind === 'pull_request'}
             <h3 class="comments-title">{content.comments.length} {content.comments.length === 1 ? 'comment' : 'comments'}</h3>
@@ -128,8 +108,7 @@
                   <span class="author">{comment.author}</span>
                   <time datetime={comment.created_at}>{formatTime(comment.created_at)}</time>
                 </header>
-                <!-- RenderedHtml from core's render_markdown. -->
-                <div class="markdown">{@html comment.body}</div>
+                <Markdown html={comment.body} />
               </article>
             {/each}
           {/if}
@@ -271,41 +250,7 @@
     color: var(--text-muted);
     font-size: 12px;
   }
-  .comment .markdown {
+  .comment :global(.markdown) {
     padding: 0 10px;
-  }
-  .markdown {
-    overflow-wrap: anywhere;
-    line-height: 1.5;
-  }
-  .markdown :global(a) {
-    color: var(--accent);
-  }
-  .markdown :global(pre) {
-    padding: 8px;
-    overflow: auto;
-    white-space: pre-wrap;
-    border-radius: 4px;
-    background: var(--bg-chrome);
-  }
-  .content.nowrap .markdown :global(pre) {
-    white-space: pre;
-  }
-  .markdown :global(code) {
-    font-size: 12px;
-  }
-  .markdown :global(table) {
-    border-collapse: collapse;
-  }
-  .markdown :global(th),
-  .markdown :global(td) {
-    padding: 2px 8px;
-    border: 1px solid var(--border);
-  }
-  .markdown :global(blockquote) {
-    margin: 0;
-    padding-left: 10px;
-    border-left: 3px solid var(--border);
-    color: var(--text-muted);
   }
 </style>

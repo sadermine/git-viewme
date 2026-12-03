@@ -1,10 +1,11 @@
 use std::cmp::Ordering;
+use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 
-use crate::{CoreError, FileContent, GitHub, RepoRef, TreeEntry, TreeEntryKind};
+use crate::{CoreError, FileContent, GitHub, RepoRef, TreeEntry, TreeEntryKind, render_markdown};
 
 /// Files above this size are not fetched as text. GitHub's contents API stops returning content
 /// at the same size.
@@ -34,7 +35,7 @@ impl GitHub {
         let mut segments = vec!["repos", &repo.owner, &repo.name, "contents"];
         segments.extend(path.split('/'));
         let body = self.get(&segments, &[("ref", branch)]).await?;
-        file_content_from_response(&body)
+        file_content_from_response(path, &body)
     }
 }
 
@@ -84,8 +85,9 @@ fn display_order(a: &TreeEntry, b: &TreeEntry) -> Ordering {
     a_parts.len().cmp(&b_parts.len())
 }
 
-/// Turns a contents-API response for one file into text, or says why it is not shown as text.
-pub fn file_content_from_response(body: &str) -> Result<FileContent, CoreError> {
+/// Turns a contents-API response for one file into text, or says why it is not shown as text. A
+/// Markdown file's text carries its rendering too.
+pub fn file_content_from_response(path: &str, body: &str) -> Result<FileContent, CoreError> {
     let file: Contents = serde_json::from_str(body).map_err(|error| {
         CoreError::other(format!("GitHub sent unexpected file content: {error}"))
     })?;
@@ -106,14 +108,26 @@ pub fn file_content_from_response(body: &str) -> Result<FileContent, CoreError> 
         return Ok(FileContent::Binary { size });
     }
     match String::from_utf8(bytes) {
-        Ok(text) => Ok(FileContent::Text {
-            text: text
+        Ok(text) => {
+            let text = text
                 .strip_prefix('\u{feff}')
                 .map(str::to_owned)
-                .unwrap_or(text),
-        }),
+                .unwrap_or(text);
+            let markdown = is_markdown(path).then(|| render_markdown(&text));
+            Ok(FileContent::Text { text, markdown })
+        }
         Err(_) => Ok(FileContent::Binary { size }),
     }
+}
+
+/// Whether the path's extension names a Markdown file, in any case. A file named `.md` alone has
+/// no extension, so it is not one.
+fn is_markdown(path: &str) -> bool {
+    Path::new(path).extension().is_some_and(|extension| {
+        ["md", "markdown", "mdown", "mkd", "mkdn"]
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
+    })
 }
 
 #[derive(Deserialize)]
