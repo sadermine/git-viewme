@@ -20,33 +20,43 @@ fn contents(bytes: &[u8]) -> String {
 fn file_content_from_response_utf8_is_text() {
     let text = "# git-viewme\nUsed to manage repo views. \u{2713}\n".repeat(5);
 
-    let content = file_content_from_response(&contents(text.as_bytes())).unwrap();
-
-    assert_eq!(content, FileContent::Text { text });
-}
-
-#[test]
-fn file_content_from_response_byte_order_mark_is_dropped() {
-    let content = file_content_from_response(&contents("\u{feff}hello".as_bytes())).unwrap();
+    let content = file_content_from_response("notes.txt", &contents(text.as_bytes())).unwrap();
 
     assert_eq!(
         content,
         FileContent::Text {
-            text: "hello".into()
+            text,
+            markdown: None
+        }
+    );
+}
+
+#[test]
+fn file_content_from_response_byte_order_mark_is_dropped() {
+    let content =
+        file_content_from_response("notes.txt", &contents("\u{feff}hello".as_bytes())).unwrap();
+
+    assert_eq!(
+        content,
+        FileContent::Text {
+            text: "hello".into(),
+            markdown: None
         }
     );
 }
 
 #[test]
 fn file_content_from_response_nul_byte_is_binary() {
-    let content = file_content_from_response(&contents(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")).unwrap();
+    let content =
+        file_content_from_response("notes.txt", &contents(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"))
+            .unwrap();
 
     assert_eq!(content, FileContent::Binary { size: 16 });
 }
 
 #[test]
 fn file_content_from_response_invalid_utf8_is_binary() {
-    let content = file_content_from_response(&contents(&[0xff, 0xfe, 0x41])).unwrap();
+    let content = file_content_from_response("notes.txt", &contents(&[0xff, 0xfe, 0x41])).unwrap();
 
     assert_eq!(content, FileContent::Binary { size: 3 });
 }
@@ -57,7 +67,7 @@ fn file_content_from_response_over_one_megabyte_is_too_large() {
         json!({ "type": "file", "size": 1_048_577, "encoding": "none", "content": "" }).to_string();
 
     assert_eq!(
-        file_content_from_response(&body).unwrap(),
+        file_content_from_response("notes.txt", &body).unwrap(),
         FileContent::TooLarge { size: 1_048_577 }
     );
 }
@@ -66,16 +76,71 @@ fn file_content_from_response_over_one_megabyte_is_too_large() {
 fn file_content_from_response_exactly_one_megabyte_is_text() {
     let text = "a".repeat(1_048_576);
 
-    let content = file_content_from_response(&contents(text.as_bytes())).unwrap();
+    let content = file_content_from_response("notes.txt", &contents(text.as_bytes())).unwrap();
 
-    assert_eq!(content, FileContent::Text { text });
+    assert_eq!(
+        content,
+        FileContent::Text {
+            text,
+            markdown: None
+        }
+    );
+}
+
+#[test]
+fn file_content_from_response_markdown_path_carries_its_rendering() {
+    let text = "# Title
+
+<b>raw</b>
+";
+
+    for path in ["README.md", "docs/Guide.MARKDOWN", "notes.mdown"] {
+        let content = file_content_from_response(path, &contents(text.as_bytes())).unwrap();
+
+        let FileContent::Text {
+            text: shown,
+            markdown: Some(markdown),
+        } = content
+        else {
+            panic!("{path} carries no rendering: {content:?}");
+        };
+        assert_eq!(shown, text, "{path}");
+        assert!(markdown.as_str().contains("<h1>Title</h1>"), "{path}");
+        assert!(
+            markdown.as_str().contains("&lt;b&gt;raw&lt;/b&gt;"),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn file_content_from_response_other_path_carries_no_rendering() {
+    let text = "# Title
+";
+
+    for path in ["README", "src/md/main.rs", "notes.md.txt", "x.mdx", ".md"] {
+        let content = file_content_from_response(path, &contents(text.as_bytes())).unwrap();
+
+        assert_eq!(
+            content,
+            FileContent::Text {
+                text: text.into(),
+                markdown: None
+            },
+            "{path}"
+        );
+    }
 }
 
 #[test]
 fn file_content_serializes_as_tagged_union() {
     assert_eq!(
-        serde_json::to_value(FileContent::Text { text: "x".into() }).unwrap(),
-        json!({ "kind": "text", "text": "x" })
+        serde_json::to_value(FileContent::Text {
+            text: "x".into(),
+            markdown: None
+        })
+        .unwrap(),
+        json!({ "kind": "text", "text": "x", "markdown": null })
     );
     assert_eq!(
         serde_json::to_value(FileContent::TooLarge { size: 2 }).unwrap(),

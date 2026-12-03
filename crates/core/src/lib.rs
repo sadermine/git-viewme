@@ -77,9 +77,17 @@ pub struct TreeEntry {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FileContent {
-    Text { text: String },
-    Binary { size: u64 },
-    TooLarge { size: u64 },
+    Text {
+        text: String,
+        /// The file rendered, when its path names a Markdown file. `null` in JSON otherwise.
+        markdown: Option<RenderedHtml>,
+    },
+    Binary {
+        size: u64,
+    },
+    TooLarge {
+        size: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -17,7 +17,7 @@ export type TreeEntryKind = 'file' | 'dir';
 export type TreeEntry = { path: string; kind: TreeEntryKind; size: number | null };
 
 export type FileContent =
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; markdown: RenderedHtml | null }
   | { kind: 'binary'; size: number }
   | { kind: 'too_large'; size: number };
 
@@ -124,6 +124,7 @@ export type Preferences = {
   auto_refresh_minutes: number;
   start_folded_lanes: string[];
   start_folded_readiness: string[];
+  markdown_preview: boolean;
 };
 
 export type DevicePrompt = { user_code: string; verification_uri: string; expires_in: number };

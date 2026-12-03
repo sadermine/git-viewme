@@ -2,9 +2,11 @@
   import { SvelteSet } from 'svelte/reactivity';
   import * as api from '#lib/api.ts';
   import LoadView from '#lib/components/LoadView.svelte';
+  import Markdown from '#lib/components/Markdown.svelte';
   import Notice from '#lib/components/Notice.svelte';
   import { chain } from '#lib/refresh.ts';
   import { Load } from '#lib/session.svelte.ts';
+  import { settings } from '#lib/settings.svelte.ts';
   import type { TreeEntry } from '#lib/types.ts';
   import type { ViewProps } from '#lib/views.ts';
 
@@ -41,6 +43,29 @@
   const files = $derived(tree && chain(tree, () => (listed ? content : null)));
 
   $effect.pre(() => track(() => [files]));
+
+  /** Preview or Source, as last pressed for the file on screen. Cleared when a file is picked from
+   *  the tree, so each file opens as the settings say, and kept through a refresh. */
+  let viewChoice = $state<{ path: string; preview: boolean } | null>(null);
+
+  const rendered = $derived.by(() => {
+    const state = content?.current.state;
+    return state?.kind === 'ready' && state.value.kind === 'text' ? state.value.markdown : null;
+  });
+
+  // Until the settings load, or when they cannot be read, a Markdown file opens as source.
+  const preview = $derived(
+    viewChoice !== null && viewChoice.path === selectedPath ? viewChoice.preview : (settings.preferences?.markdown_preview ?? false),
+  );
+
+  function choose(path: string, value: boolean) {
+    viewChoice = { path, preview: value };
+  }
+
+  function open(path: string) {
+    viewChoice = null;
+    update({ selectedPath: path });
+  }
 
   /** Relies on core returning the tree depth first, so a collapsed folder's contents follow it. */
   function visible(entries: TreeEntry[]): TreeEntry[] {
@@ -94,7 +119,7 @@
               style:padding-left="{8 + depth(entry.path) * 14}px"
               title={entry.path}
               aria-expanded={entry.kind === 'dir' ? expanded.has(entry.path) : undefined}
-              onclick={() => (entry.kind === 'dir' ? toggle(entry.path) : update({ selectedPath: entry.path }))}
+              onclick={() => (entry.kind === 'dir' ? toggle(entry.path) : open(entry.path))}
             >
               <span class="twisty" aria-hidden="true">
                 {entry.kind === 'dir' ? (expanded.has(entry.path) ? '▾' : '▸') : ''}
@@ -110,14 +135,26 @@
           {:else if !listed}
             <Notice title="{baseName(selectedPath)} no longer exists">It is not on {branch} any more. Pick another file from the tree.</Notice>
           {:else}
-            <div class="crumbs" aria-label="Path">
-              {#each selectedPath.split('/') as part, i (i)}
-                {#if i > 0}<span class="sep">/</span>{/if}<span>{part}</span>
-              {/each}
+            <div class="crumbs">
+              <div class="path" aria-label="Path">
+                {#each selectedPath.split('/') as part, i (i)}
+                  {#if i > 0}<span class="sep">/</span>{/if}<span>{part}</span>
+                {/each}
+              </div>
+              {#if rendered !== null}
+                <div class="toggle" role="group" aria-label="View">
+                  <button aria-pressed={preview} onclick={() => choose(selectedPath, true)}>Preview</button>
+                  <button aria-pressed={!preview} onclick={() => choose(selectedPath, false)}>Source</button>
+                </div>
+              {/if}
             </div>
             <LoadView load={content}>
               {#snippet children(file)}
-                {#if file.kind === 'text'}
+                {#if file.kind === 'text' && file.markdown !== null && preview}
+                  <div class="preview">
+                    <div class="page"><Markdown html={file.markdown} /></div>
+                  </div>
+                {:else if file.kind === 'text'}
                   {@const numbered = lines(file.text)}
                   <div class="code mono">
                     <pre class="gutter" aria-hidden="true">{numbered.map((_, i) => i + 1).join('\n')}</pre>
@@ -189,15 +226,55 @@
   }
   .crumbs {
     flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
     padding: 6px 12px;
     border-bottom: 1px solid var(--border);
+  }
+  .path {
+    flex: 1;
+    min-width: 0;
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .crumbs span:last-child {
+  .path span:last-child {
     color: var(--text);
+  }
+  .toggle {
+    flex: none;
+    display: flex;
+  }
+  .toggle button {
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    color: var(--text);
+    background: var(--bg);
+  }
+  .toggle button:first-child {
+    border-radius: 4px 0 0 4px;
+  }
+  .toggle button:last-child {
+    margin-left: -1px;
+    border-radius: 0 4px 4px 0;
+  }
+  .toggle button:hover {
+    background: var(--bg-hover);
+  }
+  .toggle button[aria-pressed='true'] {
+    background: var(--bg-selected);
+  }
+  .preview {
+    flex: 1;
+    overflow: auto;
+    min-height: 0;
+  }
+  .page {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 12px 16px 24px;
   }
   .sep {
     padding: 0 4px;

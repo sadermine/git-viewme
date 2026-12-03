@@ -114,6 +114,19 @@
     </fieldset>
 
     <fieldset>
+      <legend>Markdown files</legend>
+      <p class="muted">How the Files view opens a Markdown file. Preview and Source switch between the two either way.</p>
+      <label class="choice">
+        <input
+          type="checkbox"
+          checked={preferences.markdown_preview}
+          onchange={(event) => void save({ markdown_preview: event.currentTarget.checked })}
+        />
+        <span>Render Markdown files<span class="muted detail">Saved as soon as you change it.</span></span>
+      </label>
+    </fieldset>
+
+    <fieldset>
       <legend>Lanes that start folded</legend>
       <p id="folds-hint" class="muted">
         One lane name per line, for each mode of the Project view. A name matches a lane trimmed and in any case. A change applies to
