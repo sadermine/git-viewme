@@ -1,0 +1,27 @@
+{
+  "data": {
+    "node": {
+      "fieldValues": {
+        "nodes": [
+          { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "In progress", "field": { "name": "Status" } }
+        ]
+      },
+      "content": {
+        "__typename": "Issue",
+        "title": "Show the card in the app",
+        "number": 6,
+        "state": "OPEN",
+        "body": "## Goal\n\nRead a card **without** the browser.",
+        "author": { "login": "octo-writer", "__typename": "User" },
+        "labels": { "nodes": [{ "name": "feature" }, { "name": "high" }] },
+        "assignees": { "nodes": [{ "login": "octo-writer" }, { "login": "octo-helper" }] },
+        "comments": {
+          "pageInfo": { "hasNextPage": false, "endCursor": "Y3Vyc29yOjQ=" },
+          "nodes": [
+            { "author": { "login": "octo-writer", "__typename": "User" }, "createdAt": "2026-12-01T09:00:00Z", "body": "Fourth comment." }
+          ]
+        }
+      }
+    }
+  }
+}

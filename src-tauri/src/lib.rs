@@ -2,8 +2,8 @@
 //! GitHub logic stays in the crate a hosted version can reuse.
 
 use git_viewme_core::{
-    Board, CardMove, ClientId, CoreError, DevicePrompt, FileContent, GitHub, Issue, IssueState,
-    Preferences, ProjectRef, PullRequest, PullRequestState, Repo, RepoRef, TreeEntry,
+    Board, CardDetail, CardMove, ClientId, CoreError, DevicePrompt, FileContent, GitHub, Issue,
+    IssueState, Preferences, ProjectRef, PullRequest, PullRequestState, Repo, RepoRef, TreeEntry,
 };
 use tauri::State;
 use tauri::ipc::Channel;
@@ -86,6 +86,11 @@ async fn move_card(github: State<'_, GitHub>, card_move: CardMove) -> Result<(),
 }
 
 #[tauri::command]
+async fn card_detail(github: State<'_, GitHub>, item_id: String) -> Result<CardDetail, CoreError> {
+    github.card_detail(&item_id).await
+}
+
+#[tauri::command]
 async fn list_issues(
     github: State<'_, GitHub>,
     repo: RepoRef,
@@ -122,6 +127,7 @@ pub fn run() {
             file_content,
             project_board,
             move_card,
+            card_detail,
             list_issues,
             list_pull_requests
         ])

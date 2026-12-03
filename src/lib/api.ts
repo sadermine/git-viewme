@@ -3,6 +3,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type {
   Board,
+  CardDetail,
   CardMove,
   CoreError,
   DevicePrompt,
@@ -86,6 +87,9 @@ export const fileContent = (repo: RepoRef, branch: string, path: string) =>
 export const projectBoard = (project: ProjectRef) => call<Board>('project_board', { project });
 
 export const moveCard = (cardMove: CardMove) => call<void>('move_card', { cardMove });
+
+/** A project item's fields, content and every comment, for the card reader. */
+export const cardDetail = (itemId: string) => call<CardDetail>('card_detail', { itemId });
 
 /** With `recheck`, drops the cached issues GitHub no longer lists in `state`, such as deleted or
  * transferred ones. It spends GraphQL points, so only a refresh the user asks for passes it. */

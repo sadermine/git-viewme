@@ -1,0 +1,17 @@
+{
+  "data": {
+    "node": {
+      "fieldValues": {
+        "nodes": [
+          { "__typename": "ProjectV2ItemFieldTextValue", "text": "Sketch the reader", "field": { "name": "Title" } },
+          { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Backlog", "field": { "name": "Status" } }
+        ]
+      },
+      "content": {
+        "__typename": "DraftIssue",
+        "title": "Sketch the reader",
+        "body": "- [ ] one\n- [x] two"
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "data": {
+    "node": {
+      "fieldValues": {
+        "nodes": [
+          { "__typename": "ProjectV2ItemFieldTextValue", "text": "Add the card reader", "field": { "name": "Title" } },
+          { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Review", "field": { "name": "Status" } },
+          { "__typename": "ProjectV2ItemFieldPullRequestValue" }
+        ]
+      },
+      "content": {
+        "__typename": "PullRequest",
+        "title": "Add the card reader",
+        "number": 120,
+        "state": "OPEN",
+        "isDraft": true,
+        "body": "Closes #6",
+        "author": { "login": "copilot-swe-agent", "__typename": "Bot" },
+        "labels": { "nodes": [] },
+        "assignees": { "nodes": [] },
+        "headRefName": "card/6-card-reader",
+        "headRepositoryOwner": { "login": "octo-fork" },
+        "isCrossRepository": true,
+        "baseRefName": "main",
+        "comments": {
+          "pageInfo": { "hasNextPage": false, "endCursor": null },
+          "nodes": [
+            { "author": { "login": "octo-helper", "__typename": "User" }, "createdAt": "2026-12-01T10:00:00Z", "body": "Looks right." }
+          ]
+        }
+      }
+    }
+  }
+}
