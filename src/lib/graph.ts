@@ -1,9 +1,10 @@
 // The Graph view's layout, worked out from the board the interface already holds. Plain TypeScript
 // so `npm test` runs it. Every readiness answer comes from board.ts, so the Graph cannot disagree
-// with the Readiness view or the Up next panel. The layout reads the blocked-by links between cards
-// among the cards it is given alone, never a lane or an issue state, so with Done cards shown a move
-// or a closed blocker changes no card's place. With them hidden, `analyze` leaves out every card in
-// a lane named Done, while readiness is still read from the whole board.
+// with the Readiness view or the Up next panel. A card's column comes from the blocked-by links
+// between the cards shown alone, so with Done cards shown a move or a closed blocker changes no
+// card's column. Its row comes from its lane and its place in the lane, so a move can change it.
+// With Done cards hidden, `analyze` leaves out every card in a lane named Done, while readiness is
+// still read from the whole board.
 import { blockersLeft, couldBeReady, laneKind, upNext } from './board.ts';
 import type { Board, Card, IssueLink } from './types';
 
@@ -92,20 +93,37 @@ function analyze(board: Board, showDone: boolean): Links {
 /** A card the Graph draws, at its column and row of the grid. */
 export type Placed = { card: Card; column: number; row: number };
 
-/** The Graph's layout: the cards with a blocked-by link, placed, and every other card, in board
- *  order. Every card shown is in exactly one of the two; a hidden Done card is in neither. */
-export type GraphLayout = { placed: Placed[]; loose: Card[] };
+/** The Graph's layout: every card shown, placed, sorted by row and then column, so the DOM and Tab
+ *  order follow the grid. A hidden Done card, and with `hideUnlinked` an unlinked card, is not in it. */
+export type GraphLayout = { placed: Placed[] };
 
-/** Places every card shown that has a blocked-by link, or that another card shown names as a
- *  blocker. A card's column is one more than the largest column among the shown cards that block
- *  it, and 0 when none does; a cycle's cards share one column. Rows are given from the
- *  last column back, each card at the free row nearest the mean row of the cards it blocks, so a
- *  chain sits on one row. */
-export function graphLayout(board: Board, showDone: boolean): GraphLayout {
-  const { cards, links, component, members } = analyze(board, showDone);
-  const blocker = new Set(links.map((each) => each.from));
-  const isPlaced = (card: Card) => card.blocked_by.length > 0 || blocker.has(card.item_id);
-  const order = new Map(cards.map((card, at) => [card.item_id, at]));
+/** Places every card shown. A card's column is one more than the largest column among the shown
+ *  cards that block it, and 0 when none does; a cycle's cards share one column. Rows go by a key:
+ *  the app's own lane first, then the other lanes right to left, then lanes named Done, and the
+ *  card's place in its lane. Each column-0 card, or cycle, starts a band of rows, taken in key
+ *  order. From each, the cards it blocks are visited in key order, depth first, and each goes in
+ *  the band of the first card that reaches it. A band is as tall as the bands it holds put together,
+ *  and at least its own card count; the bands it holds stack from its top in key order, and its own
+ *  cards sit in its middle, the upper row on a tie. With `hideUnlinked`, the cards with no link to
+ *  another card shown are left out. */
+export function graphLayout(board: Board, showDone: boolean, hideUnlinked: boolean): GraphLayout {
+  const { links, component, members } = analyze(board, showDone);
+
+  // The sort key of each card shown.
+  const lanes = board.columns.filter((column) => showDone || laneKind(column) !== 'done');
+  const ordered = [
+    ...lanes.filter((column) => column.option_id === null),
+    ...lanes.filter((column) => column.option_id !== null && laneKind(column) !== 'done').reverse(),
+    ...lanes.filter((column) => laneKind(column) === 'done'),
+  ];
+  const key = new Map<string, number>();
+  for (const card of ordered.flatMap((column) => column.cards)) key.set(card.item_id, key.size);
+
+  // Each component is one unit: its cards in key order, keyed by its smallest card key.
+  const cardsOf = new Map<number, Card[]>();
+  for (const [id, group] of members) cardsOf.set(id, group.toSorted((a, b) => key.get(a.item_id)! - key.get(b.item_id)!));
+  const unitKey = (id: number) => key.get(cardsOf.get(id)![0].item_id)!;
+  const byKey = (a: number, b: number) => unitKey(a) - unitKey(b);
 
   // The column of each component, by Kahn's algorithm over the components the links join.
   const into = new Map<number, Set<number>>();
@@ -139,40 +157,65 @@ export function graphLayout(board: Board, showDone: boolean): GraphLayout {
     }
   }
 
-  const placed = cards.filter(isPlaced).map((card) => ({ card, column: columnOf.get(component.get(card.item_id)!)!, row: -1 }));
-  const blocks = new Map<string, string[]>();
-  for (const each of links) blocks.set(each.from, [...(blocks.get(each.from) ?? []), each.to]);
-  const rowOf = new Map<string, number>();
-  const width = placed.reduce((most, each) => Math.max(most, each.column + 1), 0);
-  for (let column = width - 1; column >= 0; column--) {
-    const here = placed.filter((each) => each.column === column);
-    const mean = new Map<string, number | null>();
-    for (const each of here) {
-      const rows = (blocks.get(each.card.item_id) ?? []).flatMap((id) => (rowOf.has(id) ? [rowOf.get(id)!] : []));
-      mean.set(each.card.item_id, rows.length === 0 ? null : rows.reduce((sum, row) => sum + row, 0) / rows.length);
-    }
-    // Cards that block nothing placed go last; ties keep board order.
-    const key = (each: Placed) => mean.get(each.card.item_id) ?? Infinity;
-    here.sort((a, b) => (key(a) === key(b) ? 0 : key(a) - key(b)) || order.get(a.card.item_id)! - order.get(b.card.item_id)!);
-    const used = new Set<number>();
-    for (const each of here) {
-      const want = mean.get(each.card.item_id) ?? 0;
-      each.row = nearestFree(used, want);
-      used.add(each.row);
-      rowOf.set(each.card.item_id, each.row);
+  // Each unit holds the units it reaches first, depth first in key order. An explicit stack, so a
+  // long chain cannot overflow. `finished` lists every unit after the units it holds.
+  const linked = new Set(links.flatMap((each) => [component.get(each.from)!, component.get(each.to)!]));
+  const roots = [...members.keys()].filter((id) => columnOf.get(id) === 0 && (!hideUnlinked || linked.has(id))).sort(byKey);
+  const holds = new Map<number, number[]>();
+  const claimed = new Set<number>(roots);
+  const finished: number[] = [];
+  for (const root of roots) {
+    const work = [{ id: root, next: 0, targets: [...(from.get(root) ?? [])].sort(byKey) }];
+    holds.set(root, []);
+    while (work.length > 0) {
+      const frame = work[work.length - 1];
+      if (frame.next < frame.targets.length) {
+        const target = frame.targets[frame.next++];
+        if (claimed.has(target)) continue;
+        claimed.add(target);
+        holds.get(frame.id)!.push(target);
+        holds.set(target, []);
+        work.push({ id: target, next: 0, targets: [...(from.get(target) ?? [])].sort(byKey) });
+        continue;
+      }
+      work.pop();
+      finished.push(frame.id);
     }
   }
-  return { placed, loose: cards.filter((card) => !isPlaced(card)) };
+  const height = new Map<number, number>();
+  for (const id of finished) {
+    const held = holds.get(id)!.reduce((sum, each) => sum + height.get(each)!, 0);
+    height.set(id, Math.max(cardsOf.get(id)!.length, held));
+  }
+
+  // Rows: each band from its start, the bands it holds stacked from its top, its cards centered.
+  const placed: Placed[] = [];
+  const bands: { id: number; start: number }[] = [];
+  let top = 0;
+  for (const root of roots) {
+    bands.push({ id: root, start: top });
+    top += height.get(root)!;
+  }
+  while (bands.length > 0) {
+    const { id, start } = bands.pop()!;
+    const own = cardsOf.get(id)!;
+    const first = start + Math.floor((height.get(id)! - own.length) / 2);
+    own.forEach((card, at) => placed.push({ card, column: columnOf.get(id)!, row: first + at }));
+    let next = start;
+    for (const each of holds.get(id)!) {
+      bands.push({ id: each, start: next });
+      next += height.get(each)!;
+    }
+  }
+  return { placed: placed.sort((a, b) => a.row - b.row || a.column - b.column) };
 }
 
-/** The free row nearest `want`, the lower one on a tie. */
-function nearestFree(used: ReadonlySet<number>, want: number): number {
-  let best = -1;
-  // A free row exists at or below used.size, and none past want + used.size + 1 can be nearer.
-  for (let row = 0; row <= Math.ceil(want) + used.size + 1; row++) {
-    if (!used.has(row) && (best === -1 || Math.abs(row - want) < Math.abs(best - want))) best = row;
-  }
-  return best;
+/** The cards shown that have no blocked-by link, either way, to another card shown: the cards
+ *  **Hide unlinked** leaves out. */
+export function unlinkedCount(board: Board, showDone: boolean): number {
+  const { cards, links } = analyze(board, showDone);
+  const linked = new Set(links.flatMap((each) => [each.from, each.to]));
+  return cards.filter((card) => !linked.has(card.item_id)).length;
 }
 
 /** An arrow from the blocker's card to the card it blocks. `cleared` when the blocker no longer

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { placeCard } from '../src/lib/board.ts';
-import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks } from '../src/lib/graph.ts';
+import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, unlinkedCount } from '../src/lib/graph.ts';
 
 const link = (number, item_id = null, { repository = 'o/r', state = 'open', title = `Issue ${number}` } = {}) => ({
   number,
@@ -39,12 +39,12 @@ const cells = (layout) => Object.fromEntries(layout.placed.map((each) => [each.c
 
 test('graphLayout puts a chain A, B, C in columns 0, 1 and 2 on one row', () => {
   const shown = board(['Backlog', [card('c3', { blocked_by: [on('c2')] }), card('c2', { blocked_by: [on('c1')] }), card('c1')]]);
-  assert.deepEqual(cells(graphLayout(shown, true)), { c1: [0, 0], c2: [1, 0], c3: [2, 0] });
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c1: [0, 0], c2: [1, 0], c3: [2, 0] });
 });
 
 test('graphLayout puts a card with blockers at columns 0 and 1 in column 2', () => {
   const shown = board(['Ready', [card('c1'), card('c2', { blocked_by: [on('c1')] }), card('c3', { blocked_by: [on('c1'), on('c2')] })]]);
-  assert.equal(cells(graphLayout(shown, true)).c3[0], 2);
+  assert.equal(cells(graphLayout(shown, true, false)).c3[0], 2);
 });
 
 test('graphLayout leaves every card where it was when a blocker is closed or moved to Done', () => {
@@ -55,19 +55,18 @@ test('graphLayout leaves every card where it was when a blocker is closed or mov
   const moved = make('open');
   placeCard(moved, 'c1', 'Done');
   placeCard(moved, 'c2', 'Done');
-  assert.deepEqual(cells(graphLayout(moved, true)), before);
+  assert.deepEqual(cells(graphLayout(moved, true, false)), before);
 });
 
 test('graphLayout places a card whose only blocker is not on the board at column 0', () => {
   const shown = board(['Ready', [card('c1', { blocked_by: [link(99)] }), card('c2', { blocked_by: [on('c9')] })]]);
-  const layout = graphLayout(shown, true);
-  assert.deepEqual(cells(layout), { c1: [0, 0], c2: [0, 1] });
-  assert.deepEqual(layout.loose, []);
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c1: [0, 0], c2: [0, 1] });
+  assert.deepEqual(graphLayout(shown, true, true).placed, []);
 });
 
 test('graphLayout puts a two-card cycle in one column and what it blocks one to the right', () => {
   const shown = board(['Ready', [card('c1', { blocked_by: [on('c2')] }), card('c2', { blocked_by: [on('c1')] }), card('c3', { blocked_by: [on('c2')] })]]);
-  const at = cells(graphLayout(shown, true));
+  const at = cells(graphLayout(shown, true, false));
   assert.equal(at.c1[0], at.c2[0]);
   assert.equal(at.c3[0], at.c1[0] + 1);
 });
@@ -83,14 +82,14 @@ test('graphLayout returns for a three-card cycle with a tail', () => {
       card('c4', { blocked_by: [on('c3')] }),
     ],
   ]);
-  const at = cells(graphLayout(shown, true));
+  const at = cells(graphLayout(shown, true, false));
   assert.deepEqual([at.c0[0], at.c1[0], at.c2[0], at.c3[0], at.c4[0]], [0, 1, 1, 1, 2]);
 });
 
 test('a blocked-by link from a card to itself is ignored', () => {
   const shown = board(['Ready', [card('c1', { blocked_by: [on('c1')] })]]);
   assert.deepEqual(graphEdges(shown, true), []);
-  assert.deepEqual(cells(graphLayout(shown, true)), { c1: [0, 0] });
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c1: [0, 0] });
 });
 
 test('graphLayout gives no two placed cards the same column and row', () => {
@@ -107,27 +106,27 @@ test('graphLayout gives no two placed cards the same column and row', () => {
       card('c8', { blocked_by: [on('c7')] }),
     ],
   ]);
-  const keys = graphLayout(shown, true).placed.map((each) => `${each.column},${each.row}`);
+  const keys = graphLayout(shown, true, false).placed.map((each) => `${each.column},${each.row}`);
   assert.equal(new Set(keys).size, keys.length);
 });
 
-test('graphLayout lists a card with no links, a draft and a pull request as loose, and places a card that only blocks', () => {
+test('graphLayout places every card shown once, a draft and a pull request included', () => {
   const draft = { ...card('d1'), number: null };
   const pull = { ...card('p1'), url: 'https://github.com/o/r/pull/1' };
   const shown = board(['Backlog', [card('c1'), draft, card('c2'), pull, card('c3', { blocked_by: [on('c2')] })]]);
-  const layout = graphLayout(shown, true);
-  assert.deepEqual(
-    layout.loose.map((each) => each.item_id),
-    ['c1', 'd1', 'p1'],
-  );
-  assert.deepEqual(Object.keys(cells(layout)).sort(), ['c2', 'c3']);
+  const layout = graphLayout(shown, true, false);
+  assert.deepEqual(Object.keys(layout), ['placed']);
+  const ids = layout.placed.map((each) => each.card.item_id);
+  assert.deepEqual(ids.toSorted(), ['c1', 'c2', 'c3', 'd1', 'p1']);
+  assert.deepEqual(Object.keys(cells(graphLayout(shown, true, true))).sort(), ['c2', 'c3']);
+  assert.equal(unlinkedCount(shown, true), 3);
 });
 
 test('graphLayout gives each of 60 cards in a chain once', () => {
   const cards = Array.from({ length: 60 }, (_, at) => card(`c${at + 1}`, { blocked_by: at === 0 ? [] : [on(`c${at}`)] }));
   const shown = board(['Backlog', cards.slice(0, 30)], ['Ready', cards.slice(30)]);
-  const layout = graphLayout(shown, true);
-  const ids = [...layout.placed.map((each) => each.card.item_id), ...layout.loose.map((each) => each.item_id)];
+  const layout = graphLayout(shown, true, false);
+  const ids = layout.placed.map((each) => each.card.item_id);
   assert.equal(ids.length, 60);
   assert.equal(new Set(ids).size, 60);
   assert.equal(cells(layout).c60[0], 59);
@@ -181,35 +180,35 @@ test('both arrows of a two-card cycle are cycle arrows and each card names the o
 });
 
 /** The start and end points of a path from arrowPath. */
-test('with Done hidden a Done card is neither placed nor loose, and every other card is in exactly one', () => {
+test('with Done hidden a Done card is not placed, and every other card is placed once', () => {
   const shown = board(
     ['Ready', [card('c1', { blocked_by: [on('c4')] }), card('c2'), card('c3', { blocked_by: [on('c1')] })]],
     ['Done', [card('c4'), card('c5'), card('c6', { blocked_by: [on('c2')] })]],
   );
-  const layout = graphLayout(shown, false);
-  const ids = [...layout.placed.map((each) => each.card.item_id), ...layout.loose.map((each) => each.item_id)];
+  const ids = graphLayout(shown, false, false).placed.map((each) => each.card.item_id);
   assert.deepEqual(ids.toSorted(), ['c1', 'c2', 'c3']);
 });
 
 test('with Done hidden a Ready card blocked only by a Done card sits at column 0 with no arrow and can start', () => {
   const shown = board(['Ready', [card('c1', { blocked_by: [on('c2')] })]], ['Done', [card('c2')]]);
-  assert.deepEqual(cells(graphLayout(shown, false)), { c1: [0, 0] });
+  assert.deepEqual(cells(graphLayout(shown, false, false)), { c1: [0, 0] });
   assert.deepEqual(graphEdges(shown, false), []);
   assert.deepEqual(graphMarks(shown).get('c1'), { kind: 'start', high: false });
 });
 
 test('with Done hidden a chain Done A, B, C puts B in column 0 and C in column 1', () => {
   const shown = board(['Backlog', [card('c2', { blocked_by: [on('c1')] }), card('c3', { blocked_by: [on('c2')] })]], ['Done', [card('c1')]]);
-  assert.deepEqual(cells(graphLayout(shown, false)), { c2: [0, 0], c3: [1, 0] });
-  assert.deepEqual(cells(graphLayout(shown, true)), { c1: [0, 0], c2: [1, 0], c3: [2, 0] });
+  assert.deepEqual(cells(graphLayout(shown, false, false)), { c2: [0, 0], c3: [1, 0] });
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c1: [0, 0], c2: [1, 0], c3: [2, 0] });
 });
 
-test('with Done hidden a card whose only link is that it blocks a Done card is loose', () => {
+test('with Done hidden a card whose only link is that it blocks a Done card is unlinked', () => {
   const shown = board(['Ready', [card('c1')]], ['Done', [card('c2', { blocked_by: [on('c1')] })]]);
-  const layout = graphLayout(shown, false);
-  assert.deepEqual(layout.placed, []);
-  assert.deepEqual(layout.loose.map((each) => each.item_id), ['c1']);
-  assert.deepEqual(cells(graphLayout(shown, true)), { c1: [0, 0], c2: [1, 0] });
+  assert.deepEqual(cells(graphLayout(shown, false, false)), { c1: [0, 0] });
+  assert.deepEqual(graphLayout(shown, false, true).placed, []);
+  assert.equal(unlinkedCount(shown, false), 1);
+  assert.equal(unlinkedCount(shown, true), 0);
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c1: [0, 0], c2: [1, 0] });
 });
 
 test('with Done hidden no arrow starts or ends at a Done card and a cycle through Done is not marked', () => {
@@ -224,13 +223,113 @@ test('with Done hidden no arrow starts or ends at a Done card and a cycle throug
 
 test('with Done hidden a card moved to Done leaves the layout and the card it blocked moves to column 0 and can start', () => {
   const shown = board(['In progress', [card('c1')]], ['Ready', [card('c2', { blocked_by: [on('c1')] })]], ['Done', []]);
-  assert.deepEqual(cells(graphLayout(shown, false)), { c1: [0, 0], c2: [1, 0] });
+  assert.deepEqual(cells(graphLayout(shown, false, false)), { c1: [0, 0], c2: [1, 0] });
   assert.equal(graphMarks(shown).get('c2'), undefined);
   placeCard(shown, 'c1', 'Done');
-  const layout = graphLayout(shown, false);
-  assert.deepEqual(cells(layout), { c2: [0, 0] });
-  assert.deepEqual(layout.loose, []);
+  assert.deepEqual(cells(graphLayout(shown, false, false)), { c2: [0, 0] });
+  assert.deepEqual(graphLayout(shown, false, true).placed, []);
   assert.deepEqual(graphMarks(shown).get('c2'), { kind: 'start', high: false });
+});
+
+/** The example board of #127. The first lane is the app's own lane of items with no status. */
+function example() {
+  const draft = { ...card('draft'), number: null };
+  return {
+    project_id: 'P',
+    status_field_id: 'F',
+    columns: [
+      { name: 'No status', option_id: null, cards: [card('99')] },
+      { name: 'Backlog', option_id: 'Backlog', cards: [card('97'), draft, card('92', { blocked_by: [on('90')] })] },
+      {
+        name: 'Ready',
+        option_id: 'Ready',
+        cards: [card('95'), card('81'), card('91', { blocked_by: [on('90')] }), card('93', { blocked_by: [on('90'), on('81')] })],
+      },
+      { name: 'In progress', option_id: 'In progress', cards: [card('90'), card('82', { blocked_by: [on('81')] }), card('83', { blocked_by: [on('82')] })] },
+      { name: 'Done', option_id: 'Done', cards: [card('70')] },
+    ],
+  };
+}
+
+test('graphLayout lays the example board out in lane-ordered bands', () => {
+  const linked = { 91: [1, 1], 90: [0, 2], 93: [1, 2], 92: [1, 3], 81: [0, 5], 82: [1, 5], 83: [2, 5] };
+  const withoutDone = { 99: [0, 0], ...linked, 95: [0, 4], 97: [0, 6], draft: [0, 7] };
+  assert.deepEqual(cells(graphLayout(example(), true, false)), { ...withoutDone, 70: [0, 8] });
+  assert.deepEqual(cells(graphLayout(example(), false, false)), withoutDone);
+  // 93 is blocked by 90 and 81, and 90 reaches it first: it sits in 90's band, rows 1 to 3, not in
+  // 81's band, row 5.
+  assert.deepEqual(cells(graphLayout(example(), false, true)), {
+    91: [1, 0],
+    90: [0, 1],
+    93: [1, 1],
+    92: [1, 2],
+    81: [0, 3],
+    82: [1, 3],
+    83: [2, 3],
+  });
+  assert.equal(unlinkedCount(example(), false), 4);
+  assert.equal(unlinkedCount(example(), true), 5);
+});
+
+test('graphLayout returns placed cards by row, then column', () => {
+  const at = graphLayout(example(), true, false).placed.map((each) => [each.row, each.column]);
+  assert.deepEqual(at, at.toSorted((a, b) => a[0] - b[0] || a[1] - b[1]));
+});
+
+test('graphLayout puts a card that blocks two cards on the upper of their rows', () => {
+  const shown = board(['Ready', [card('c1'), card('c2', { blocked_by: [on('c1')] }), card('c3', { blocked_by: [on('c1')] })]]);
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c1: [0, 0], c2: [1, 0], c3: [1, 1] });
+});
+
+test('graphLayout centers a card in its own band when the bands it holds differ in height', () => {
+  // A holds B, whose band is rows 0 to 2, and C on row 3: A takes the middle of its band, row 1.
+  const shown = board([
+    'Ready',
+    [
+      card('a1'),
+      card('b2', { blocked_by: [on('a1')] }),
+      card('c3', { blocked_by: [on('a1')] }),
+      card('d4', { blocked_by: [on('b2')] }),
+      card('e5', { blocked_by: [on('b2')] }),
+      card('f6', { blocked_by: [on('b2')] }),
+    ],
+  ]);
+  const at = cells(graphLayout(shown, true, false));
+  assert.deepEqual(at.a1, [0, 1]);
+  assert.deepEqual(at.b2, [1, 1]);
+  assert.deepEqual(at.c3, [1, 3]);
+});
+
+test('graphLayout orders unlinked cards No status, lanes right to left, then Done', () => {
+  const shown = {
+    project_id: 'P',
+    status_field_id: 'F',
+    columns: [
+      { name: 'No status', option_id: null, cards: [card('c1')] },
+      { name: 'Backlog', option_id: 'Backlog', cards: [card('c2')] },
+      { name: 'Ready', option_id: 'Ready', cards: [card('c3')] },
+      { name: 'In progress', option_id: 'In progress', cards: [card('c4')] },
+      { name: 'Done', option_id: 'Done', cards: [card('c5')] },
+    ],
+  };
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c1: [0, 0], c4: [0, 1], c3: [0, 2], c2: [0, 3], c5: [0, 4] });
+});
+
+test('graphLayout keeps two unlinked cards of one lane in lane order', () => {
+  const shown = board(['Backlog', [card('c9'), card('c1')]]);
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c9: [0, 0], c1: [0, 1] });
+});
+
+test('graphLayout stacks a two-card cycle in column 0 in key order', () => {
+  const shown = board(['Backlog', [card('c1', { blocked_by: [on('c2')] })]], ['Ready', [card('c2', { blocked_by: [on('c1')] })]]);
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c2: [0, 0], c1: [0, 1] });
+});
+
+test('graphLayout with unlinked cards hidden places nothing when no card is linked', () => {
+  const shown = board(['Backlog', [card('c1'), card('c2')]], ['Ready', [card('c3')]]);
+  assert.deepEqual(graphLayout(shown, true, true).placed, []);
+  assert.equal(graphLayout(shown, true, false).placed.length, 3);
+  assert.equal(unlinkedCount(shown, true), 3);
 });
 
 test('doneCount counts every lane named Done in any case and spacing, and no other lane', () => {
