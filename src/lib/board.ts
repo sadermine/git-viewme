@@ -98,6 +98,17 @@ export function seedFolds(store: Map<string, Folds>, projectKey: string, templat
   });
 }
 
+/** Drops the refusal of the card with `itemId` from the project's lines and keeps every other card's
+ *  and every other project's. Stores a new list, so a reactive map sees the change, and removes the
+ *  project's entry when no line is left. */
+export function dismissRefusal<T extends { itemId: string }>(store: Map<string, T[]>, projectKey: string, itemId: string): void {
+  const lines = store.get(projectKey);
+  if (lines === undefined || !lines.some((each) => each.itemId === itemId)) return;
+  const kept = lines.filter((each) => each.itemId !== itemId);
+  if (kept.length === 0) store.delete(projectKey);
+  else store.set(projectKey, kept);
+}
+
 /** Folds or opens a lane in one mode, storing a new entry so a reactive map sees the change. */
 export function toggleFold(store: Map<string, Folds>, projectKey: string, mode: FoldMode, key: string): void {
   const folds = store.get(projectKey) ?? {

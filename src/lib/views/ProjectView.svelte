@@ -4,6 +4,7 @@
   import {
     BUILT_IN_TEMPLATE,
     blockersLeft,
+    dismissRefusal,
     dragOver,
     isFolded,
     laneKey,
@@ -123,7 +124,7 @@
     const index = from.cards.findIndex((card) => card.item_id === itemId);
     const title = from.cards[index].title;
     placeCard(value, itemId, optionId);
-    store.set(key, (store.get(key) ?? []).filter((each) => each.itemId !== itemId));
+    dismissRefusal(store, key, itemId);
     pending[itemId] = optionId;
     if (refocus) void focusCard(itemId);
     try {
@@ -133,7 +134,7 @@
     } catch (error) {
       delete pending[itemId];
       // Recorded before the board is touched: after the tab closed, shown() reads a destroyed view.
-      const refusal = { itemId, title, error: api.asCoreError(error) };
+      const refusal = { itemId, title, from: from.name, to: to.name, error: api.asCoreError(error) };
       store.set(key, [...(store.get(key) ?? []).filter((each) => each.itemId !== itemId), refusal]);
       const current = shown();
       if (current !== null) placeCard(current, itemId, from.option_id, index);
@@ -211,13 +212,33 @@
     reading = { itemId: card.item_id, title: card.title, number: card.number, url: card.url };
   }
 
-  /** Closes the reader and gives the focus back to the card's open button. */
+  /** Closes the reader and gives the focus back to the card's open button. A card the reader moved
+   *  into a folded lane, or to Done while the Graph hides Done cards, is not on screen, so
+   *  `focusCard` gives the focus to that lane's strip or the Show Done toggle instead. */
   async function closeCard() {
     const itemId = reading?.itemId;
     reading = null;
+    menuFor = null;
     await tick();
     if (itemId === undefined) return;
-    root?.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"] .open`)?.focus();
+    const open = root?.querySelector<HTMLElement>(`[data-card="${CSS.escape(itemId)}"] .open`);
+    if (open) open.focus();
+    else void focusCard(itemId);
+  }
+
+  /** Keeps the focus on the reader's Status button, or on its Close button when a move left the card
+   *  no lane to go to and so no Status button, unless the user has focused something else. */
+  async function focusStatus() {
+    await tick();
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    (root?.querySelector<HTMLElement>('[data-status]') ?? root?.querySelector<HTMLElement>('[data-close]'))?.focus();
+  }
+
+  /** Closes the reader's Status menu and puts the focus back on its button. */
+  function closeStatusMenu() {
+    menuFor = null;
+    void focusStatus();
   }
 
   function closeMenu(itemId: string) {
@@ -229,12 +250,13 @@
     menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
   }
 
-  function menuKey(event: KeyboardEvent, itemId: string) {
+  /** A menu's keys: Escape calls `close`, and the arrow keys move between its items. */
+  function menuKey(event: KeyboardEvent, close: () => void) {
     const items = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const at = items.indexOf(document.activeElement as HTMLElement);
     if (event.key === 'Escape') {
       event.preventDefault();
-      closeMenu(itemId);
+      close();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -316,7 +338,7 @@
           tabindex="-1"
           aria-label="Move {card.title} to"
           {@attach focusFirstItem}
-          onkeydown={(event) => menuKey(event, card.item_id)}
+          onkeydown={(event) => menuKey(event, () => closeMenu(card.item_id))}
         >
           {#each targets as target (target.option_id)}
             <button
@@ -329,6 +351,84 @@
           {/each}
         </div>
       {/if}
+    </div>
+  {/if}
+{/snippet}
+
+<!-- The card reader's Status: the card's lane on the board on screen, and a menu of the lanes Move
+     to offers, moved through `move`. Plain text when there is no lane to go to, and the fetched
+     value when a refresh took the card off the board. -->
+{#snippet statusControl(value: Board, itemId: string, fallback: string)}
+  {@const lane = laneOf(value, itemId)}
+  {@const targets = lane === undefined ? [] : moveTargets(value, lane)}
+  {@const busy = pending[itemId] !== undefined}
+  {@const key = `reader:${itemId}`}
+  {#if lane === undefined}
+    <span>{fallback}</span>
+  {:else if targets.length === 0 && !busy}
+    <span>{lane.name}</span>
+  {:else}
+    <!-- Escape here closes an open menu only, even from the button, so the reader stays open. -->
+    <div
+      class="status"
+      role="presentation"
+      onfocusout={leaveMenu}
+      onkeydown={(event) => {
+        if (menuFor === key) menuKey(event, closeStatusMenu);
+      }}
+    >
+      <button
+        class="status-button"
+        data-status
+        aria-haspopup="menu"
+        aria-expanded={menuFor === key}
+        aria-disabled={busy}
+        aria-label={busy ? `Status: ${lane.name}, moving` : `Status: ${lane.name}`}
+        onclick={() => {
+          if (!busy) menuFor = menuFor === key ? null : key;
+        }}
+      >
+        <span>{lane.name}</span>
+        {#if busy}<span class="moving">Moving…</span>{:else}{@render chevron(false)}{/if}
+      </button>
+      {#if menuFor === key}
+        {@const title = lane.cards.find((each) => each.item_id === itemId)?.title ?? ''}
+        <div class="menu" role="menu" tabindex="-1" aria-label="Move {title} to" {@attach focusFirstItem}>
+          {#each targets as target (target.option_id)}
+            <button
+              role="menuitem"
+              onclick={async () => {
+                menuFor = null;
+                void focusStatus();
+                // The card is on the inert board under the reader, so focusCard is not asked.
+                await move(value, itemId, target, false);
+                void focusStatus();
+              }}>{target.name}</button
+            >
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+<!-- The card reader's line of Workspace.refusals, pinned under its header. Dismiss drops this card's
+     line alone, so it leaves the board's banner too. -->
+{#snippet readerRefusal(itemId: string)}
+  {@const refusal = failures.find((each) => each.itemId === itemId)}
+  {#if refusal !== undefined}
+    <div class="failure pinned" role="alert">
+      <div class="lines">
+        {#if refusal.error.kind === 'network'}
+          <p>May or may not have moved to {refusal.to}. GitHub could not be reached, so the result of the move is unknown. Press Refresh (F5) to see its lane.</p>
+        {:else}
+          <p>Went back to {refusal.from}. {failureMessage(refusal.error)}</p>
+        {/if}
+      </div>
+      {#if refusal.error.kind === 'missing_scope'}
+        <button onclick={() => session.signOut()}>Sign out and sign in again</button>
+      {/if}
+      <button onclick={() => projectKey !== null && dismissRefusal(refusals, projectKey, itemId)}>Dismiss</button>
     </div>
   {/if}
 {/snippet}
@@ -585,7 +685,15 @@
           {/if}
         </div>
         {#if reading !== null && detail !== null}
-          <CardReader card={reading} load={detail} onclose={closeCard} />
+          {@const itemId = reading.itemId}
+          <CardReader card={reading} load={detail} onclose={closeCard}>
+            {#snippet status(fallback: string)}
+              {@render statusControl(value, itemId, fallback)}
+            {/snippet}
+            {#snippet banner()}
+              {@render readerRefusal(itemId)}
+            {/snippet}
+          </CardReader>
         {/if}
       </div>
     {/snippet}
@@ -703,6 +811,11 @@
     padding: 2px 10px;
     color: var(--text);
     background: var(--bg);
+  }
+  /* The reader's banner, between its header and its scrolling content, so it never scrolls away. */
+  .failure.pinned {
+    flex: none;
+    margin: 10px 12px 0;
   }
   .board {
     flex: 1;
@@ -1000,6 +1113,36 @@
     border: 1px solid var(--border);
     border-radius: 5px;
     background: var(--bg);
+  }
+  /* The reader's Status looks like the plain value until hovered or focused. */
+  .status {
+    position: relative;
+  }
+  .status-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: -2px -6px;
+    padding: 1px 6px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: var(--text);
+    background: transparent;
+  }
+  .status-button:hover:not([aria-disabled='true']),
+  .status-button:focus-visible {
+    border-color: var(--border);
+    background: var(--bg-hover);
+  }
+  .moving {
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+  .status .menu {
+    left: -6px;
+    right: auto;
+    top: calc(100% + 4px);
+    min-width: max-content;
   }
   .menu button {
     padding: 4px 8px;
