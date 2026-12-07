@@ -428,7 +428,12 @@
       {#if refusal.error.kind === 'missing_scope'}
         <button onclick={() => session.signOut()}>Sign out and sign in again</button>
       {/if}
-      <button onclick={() => projectKey !== null && dismissRefusal(refusals, projectKey, itemId)}>Dismiss</button>
+      <button
+        onclick={() => {
+          if (projectKey !== null) dismissRefusal(refusals, projectKey, itemId);
+          void focusStatus();
+        }}>Dismiss</button
+      >
     </div>
   {/if}
 {/snippet}
