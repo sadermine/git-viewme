@@ -47,15 +47,17 @@ test('graphLayout puts a card with blockers at columns 0 and 1 in column 2', () 
   assert.equal(cells(graphLayout(shown, true, false)).c3[0], 2);
 });
 
-test('graphLayout leaves every card where it was when a blocker is closed or moved to Done', () => {
+test("graphLayout keeps every card's column when a blocker is closed or moved to Done", () => {
   const make = (state) =>
-    board(['Ready', [card('c1'), card('c2', { blocked_by: [on('c1', { state })] }), card('c3', { blocked_by: [on('c2')] })]], ['Done', []]);
-  const before = cells(graphLayout(make('open'), true));
-  assert.deepEqual(cells(graphLayout(make('closed'), true)), before);
+    board(['Ready', [card('c1'), card('c2', { blocked_by: [on('c1', { state })] }), card('c3', { blocked_by: [on('c2')] }), card('c4')]], ['Done', []]);
+  /** Each placed card as ID to its column, since a move can change a card's row. */
+  const columns = (layout) => Object.fromEntries(layout.placed.map((each) => [each.card.item_id, each.column]));
+  const before = columns(graphLayout(make('open'), true, false));
+  assert.deepEqual(columns(graphLayout(make('closed'), true, false)), before);
   const moved = make('open');
   placeCard(moved, 'c1', 'Done');
   placeCard(moved, 'c2', 'Done');
-  assert.deepEqual(cells(graphLayout(moved, true, false)), before);
+  assert.deepEqual(columns(graphLayout(moved, true, false)), before);
 });
 
 test('graphLayout places a card whose only blocker is not on the board at column 0', () => {

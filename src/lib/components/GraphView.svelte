@@ -164,8 +164,8 @@
       </li>
     </ul>
     <!-- Drawn at 0 too, so it keeps its place and can always take focus from a card moved to Done. -->
-    <button class="done-toggle" data-done-toggle aria-pressed={doneShown} onclick={onDoneToggle}>Show Done ({done})</button>
-    <button class="done-toggle" aria-pressed={unlinkedHidden} onclick={onUnlinkedToggle}>Hide unlinked ({unlinked})</button>
+    <button class="toggle" data-done-toggle aria-pressed={doneShown} onclick={onDoneToggle}>Show Done ({done})</button>
+    <button class="toggle" aria-pressed={unlinkedHidden} onclick={onUnlinkedToggle}>Hide unlinked ({unlinked})</button>
   </div>
   <div class="scroll">
     {#if layout.placed.length === 0}
@@ -235,7 +235,7 @@
     gap: 6px;
   }
   /* Styled as the Up next toggle in ProjectView. */
-  .done-toggle {
+  .toggle {
     flex: none;
     padding: 2px 12px;
     border: 1px solid var(--border);
@@ -243,10 +243,10 @@
     color: var(--text-muted);
     white-space: nowrap;
   }
-  .done-toggle:hover {
+  .toggle:hover {
     background: var(--bg-hover);
   }
-  .done-toggle[aria-pressed='true'] {
+  .toggle[aria-pressed='true'] {
     background: var(--bg-selected);
     color: var(--text);
   }
