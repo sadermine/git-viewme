@@ -89,12 +89,12 @@
   /** Whether Readiness shows the Up next panel. Kept here, beside `mode` and outside the load's
    *  snippet, so a refresh does not reset it. */
   let upNextShown = $state(true);
-  /** Whether the Graph shows its list of cards with no blocked-by links. Kept here for the same
-   *  reason as `upNextShown`. */
-  let looseShown = $state(true);
   /** Whether the Graph draws the cards in lanes named Done. Off when the view opens, and kept here
    *  for the same reason as `upNextShown`. */
   let doneShown = $state(false);
+  /** Whether the Graph leaves out the cards with no blocked-by link to another card shown. Off when
+   *  the view opens, and kept here for the same reason as `upNextShown`. */
+  let unlinkedHidden = $state(false);
   /** The card whose links the Readiness view outlines. */
   let selected = $state<string | null>(null);
   /** This view's root. Lookups start here, because another repository tab stays mounted while
@@ -587,13 +587,14 @@
             <GraphView
               board={value}
               {pending}
-              bind:looseShown
               {doneShown}
               onOpen={openCard}
               onDoneToggle={() => {
                 doneShown = !doneShown;
                 stripFocusFor = null;
               }}
+              {unlinkedHidden}
+              onUnlinkedToggle={() => (unlinkedHidden = !unlinkedHidden)}
             >
               {#snippet control(card: Card)}
                 {@const lane = laneOf(value, card.item_id)}

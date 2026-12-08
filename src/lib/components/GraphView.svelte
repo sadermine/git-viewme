@@ -1,29 +1,32 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { blockersLeft, laneKind, laneOf } from '#lib/board.ts';
-  import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, type Rect } from '#lib/graph.ts';
+  import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, unlinkedCount, type Rect } from '#lib/graph.ts';
   import type { Board, Card, Column } from '#lib/types.ts';
 
   let {
     board,
     pending,
-    looseShown = $bindable(),
     doneShown,
     onDoneToggle,
+    unlinkedHidden,
+    onUnlinkedToggle,
     onOpen,
     control,
   }: {
     board: Board;
     /** Cards whose move GitHub has not answered, from ProjectView. */
     pending: Readonly<Record<string, string>>;
-    /** Whether the list of cards with no blocked-by links is open. Kept by ProjectView, so a
-     *  refresh does not reset it. */
-    looseShown: boolean;
     /** Whether the cards in lanes named Done are drawn. Kept by ProjectView, which also focuses the
      *  toggle when a card moved to Done leaves the view. */
     doneShown: boolean;
     /** Turns `doneShown` over, through ProjectView. */
     onDoneToggle: () => void;
+    /** Whether the cards with no blocked-by link to another card shown are left out. Kept by
+     *  ProjectView, so a refresh or a switch to another mode does not reset it. */
+    unlinkedHidden: boolean;
+    /** Turns `unlinkedHidden` over, through ProjectView. */
+    onUnlinkedToggle: () => void;
     /** Opens the card in ProjectView's reader. */
     onOpen: (card: Card) => void;
     /** ProjectView's Move to control for a card, so every Graph move goes through its `move`. */
@@ -33,20 +36,21 @@
   // Marker IDs are document-wide, and another repository tab can show a Graph at the same time.
   const uid = $props.id();
 
-  const layout = $derived(graphLayout(board, doneShown));
+  const layout = $derived(graphLayout(board, doneShown, unlinkedHidden));
   const edges = $derived(graphEdges(board, doneShown));
   const marks = $derived(graphMarks(board));
   const cycles = $derived(graphCycles(board, doneShown));
   const done = $derived(doneCount(board));
+  const unlinked = $derived(unlinkedCount(board, doneShown));
   const width = $derived(layout.placed.reduce((most, each) => Math.max(most, each.column + 1), 0));
 
-  /** The grid the linked cards sit in. The arrows are drawn in its coordinates, inside the same
+  /** The grid the cards sit in. The arrows are drawn in its coordinates, inside the same
    *  scrolling element, so a scroll moves cards and arrows together. */
   let grid = $state<HTMLElement | null>(null);
   let size = $state({ width: 0, height: 0 });
   let rects = $state(new Map<string, Rect>());
 
-  /** Reads every linked card's box relative to the grid, in one pass. */
+  /** Reads every card's box relative to the grid, in one pass. */
   function measure() {
     if (grid === null) return;
     const origin = grid.getBoundingClientRect();
@@ -91,7 +95,6 @@
   }
 
   const ref = (card: Card) => (card.number === null ? card.title : `#${card.number}`);
-  const count = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'} with no blocked-by links`;
 </script>
 
 {#snippet cardView(card: Card)}
@@ -161,7 +164,8 @@
       </li>
     </ul>
     <!-- Drawn at 0 too, so it keeps its place and can always take focus from a card moved to Done. -->
-    <button class="done-toggle" data-done-toggle aria-pressed={doneShown} onclick={onDoneToggle}>Show Done ({done})</button>
+    <button class="toggle" data-done-toggle aria-pressed={doneShown} onclick={onDoneToggle}>Show Done ({done})</button>
+    <button class="toggle" aria-pressed={unlinkedHidden} onclick={onUnlinkedToggle}>Hide unlinked ({unlinked})</button>
   </div>
   <div class="scroll">
     {#if layout.placed.length === 0}
@@ -194,23 +198,6 @@
           </div>
         {/each}
       </div>
-    {/if}
-    {#if layout.loose.length > 0}
-      <section class="loose">
-        <button class="loose-toggle" aria-expanded={looseShown} onclick={() => (looseShown = !looseShown)}>
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-            <path d={looseShown ? 'M4 6l4 4 4-4' : 'M6 4l4 4-4 4'} fill="none" stroke="currentColor" stroke-width="1.5" />
-          </svg>
-          {count(layout.loose.length)}
-        </button>
-        {#if looseShown}
-          <div class="loose-cards">
-            {#each layout.loose as card (card.item_id)}
-              {@render cardView(card)}
-            {/each}
-          </div>
-        {/if}
-      </section>
     {/if}
   </div>
 </div>
@@ -248,7 +235,7 @@
     gap: 6px;
   }
   /* Styled as the Up next toggle in ProjectView. */
-  .done-toggle {
+  .toggle {
     flex: none;
     padding: 2px 12px;
     border: 1px solid var(--border);
@@ -256,10 +243,10 @@
     color: var(--text-muted);
     white-space: nowrap;
   }
-  .done-toggle:hover {
+  .toggle:hover {
     background: var(--bg-hover);
   }
-  .done-toggle[aria-pressed='true'] {
+  .toggle[aria-pressed='true'] {
     background: var(--bg-selected);
     color: var(--text);
   }
@@ -276,7 +263,7 @@
   .swatch.free {
     border-style: dashed;
   }
-  /* The graph and the list scroll together, both ways. */
+  /* The graph scrolls both ways. */
   .scroll {
     flex: 1;
     min-height: 0;
@@ -432,28 +419,5 @@
   }
   .tip.cycle {
     fill: var(--warn);
-  }
-  .loose {
-    margin-top: 24px;
-  }
-  .loose-toggle {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 0;
-    border: none;
-    color: var(--text);
-    background: none;
-    font-weight: 600;
-  }
-  .loose-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, 260px);
-    gap: 12px;
-    margin-top: 8px;
-    align-items: start;
-  }
-  .loose-cards > .card:focus-within {
-    z-index: 2;
   }
 </style>
