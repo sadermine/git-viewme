@@ -29,6 +29,31 @@ export function parseLaneNames(raw: string): string[] {
   return names;
 }
 
+export type ParsedSites = { ok: true; sites: string[] } | { ok: false; message: string };
+
+/** A host name of letters, digits and hyphens in dot-separated labels, with an optional leading
+ *  `*.`, as `ApprovedSite` in crates/core/src/settings.rs accepts it. */
+const SITE = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/;
+const MAX_HOST = 253;
+
+/** Reads the approved-sites field: one entry per line, trimmed and lowercased, with blank lines and
+ *  repeats dropped. Refuses the first line that is not a host name, as core would. */
+export function parseSites(raw: string): ParsedSites {
+  const sites: string[] = [];
+  for (const line of raw.split('\n')) {
+    const site = line.trim().toLowerCase();
+    if (site === '') continue;
+    if (!SITE.test(site) || site.replace(/^\*\./, '').length > MAX_HOST) {
+      return {
+        ok: false,
+        message: `"${line.trim()}" is not a site. Enter a host name such as docs.rs, or *. and a host name such as *.example.com: letters, digits, hyphens and dots, with no scheme or path.`,
+      };
+    }
+    if (!sites.includes(site)) sites.push(site);
+  }
+  return { ok: true, sites };
+}
+
 /** The automatic refresh interval in milliseconds, or `null` when it is off or the settings have
  *  not loaded, so nothing refreshes on its own until they have. */
 export function refreshAfter(preferences: Preferences | null): number | null {

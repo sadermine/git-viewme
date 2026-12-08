@@ -1,21 +1,29 @@
 <script lang="ts">
   import * as api from '#lib/api.ts';
-  import { opensOnGitHub } from '#lib/reader.ts';
+  import { linkAction } from '#lib/reader.ts';
   import { settings } from '#lib/settings.svelte.ts';
   import { wordWrap } from '#lib/settings.ts';
   import type { RenderedHtml } from '#lib/types.ts';
+  import LinkPrompt from './LinkPrompt.svelte';
 
   let { html }: { html: RenderedHtml } = $props();
 
+  /** The link the Ask first dialog is asking about, and the anchor that gets the focus back. */
+  let asking = $state<{ href: string; anchor: HTMLAnchorElement } | null>(null);
+
   /** A link in rendered Markdown never navigates the window: every anchor's default is canceled,
-   *  and a GitHub link opens in the system browser. */
+   *  and `linkAction` decides whether it opens in the system browser, asks first or does nothing. */
   function guardLinks(element: HTMLElement) {
     const follow = (event: MouseEvent) => {
       const anchor = (event.target as Element | null)?.closest('a');
       if (anchor === null || anchor === undefined) return;
       event.preventDefault();
-      const href = anchor.getAttribute('href');
-      if (href !== null && opensOnGitHub(href)) void api.openExternal(href);
+      // auxclick fires for the right button too, which opens no link.
+      if (event.button > 1) return;
+      const href = anchor.getAttribute('href') ?? '';
+      const action = linkAction(href, settings.preferences);
+      if (action === 'open') void api.openExternal(href);
+      else if (action === 'ask') asking = { href, anchor };
     };
     element.addEventListener('click', follow);
     element.addEventListener('auxclick', follow);
@@ -28,6 +36,16 @@
 
 <!-- RenderedHtml from core's render_markdown: raw HTML shown as text, http and https links only. -->
 <div class="markdown" class:nowrap={!wordWrap(settings.preferences)} {@attach guardLinks}>{@html html}</div>
+{#if asking !== null}
+  {@const { href, anchor } = asking}
+  <LinkPrompt
+    {href}
+    onclose={() => {
+      asking = null;
+      anchor.focus();
+    }}
+  />
+{/if}
 
 <style>
   .markdown {

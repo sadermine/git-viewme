@@ -1,8 +1,8 @@
 <script lang="ts">
   import { describeError } from '#lib/errors.ts';
   import { settings } from '#lib/settings.svelte.ts';
-  import { parseLaneNames, parseMinutes } from '#lib/settings.ts';
-  import type { CardLayout, CoreError, Preferences } from '#lib/types.ts';
+  import { parseLaneNames, parseMinutes, parseSites } from '#lib/settings.ts';
+  import type { CardLayout, CoreError, ExternalLinks, Preferences } from '#lib/types.ts';
 
   const LAYOUTS: { id: CardLayout; label: string; detail: string }[] = [
     { id: 'stacked', label: 'Stacked', detail: 'Title, number and labels, with Move to below.' },
@@ -10,7 +10,14 @@
     { id: 'title_right', label: 'Side by side, title right', detail: 'Move to and the labels on the left; number and title on the right.' },
   ];
 
+  const LINK_CHOICES: { id: ExternalLinks; label: string; detail: string }[] = [
+    { id: 'nothing', label: 'Do nothing', detail: 'A link to a site that is not approved does nothing when clicked.' },
+    { id: 'ask', label: 'Ask first', detail: 'Shows the address and opens it only when you say so.' },
+    { id: 'open', label: 'Open in the browser', detail: 'Opens every web link with no prompt.' },
+  ];
+
   const preferences = $derived(settings.preferences);
+  let sitesError = $state<string | null>(null);
   let saveError = $state<CoreError | null>(null);
   let minutesError = $state<string | null>(null);
   /** What the interval field shows while it is being edited; null shows the saved value. */
@@ -47,6 +54,21 @@
     textarea.value = names.join('\n');
     const saved = preferences[key];
     if (names.length !== saved.length || names.some((name, index) => name !== saved[index])) void save({ [key]: names });
+  }
+
+  /** Saves the approved sites when the field loses focus and they differ from the saved ones. A
+   *  refused line leaves the text as typed, with the reason, and the saved list unchanged. */
+  function commitSites(textarea: HTMLTextAreaElement) {
+    if (preferences === null) return;
+    const parsed = parseSites(textarea.value);
+    if (!parsed.ok) {
+      sitesError = `${parsed.message} The approved sites are unchanged.`;
+      return;
+    }
+    sitesError = null;
+    textarea.value = parsed.sites.join('\n');
+    const saved = preferences.approved_sites;
+    if (parsed.sites.length !== saved.length || parsed.sites.some((site, index) => site !== saved[index])) void save({ approved_sites: parsed.sites });
   }
 
   function minutesKey(event: KeyboardEvent) {
@@ -132,6 +154,45 @@
         />
         <span>Render Markdown files<span class="muted detail">Saved as soon as you change it.</span></span>
       </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Links</legend>
+      <p class="muted">
+        What a link in a card or a rendered Markdown file does when clicked. A link to an approved site opens in your browser at once; the
+        choice below covers every other web link. A choice is saved as soon as you make it.
+      </p>
+      {#each LINK_CHOICES as choice (choice.id)}
+        <label class="choice">
+          <input
+            type="radio"
+            name="external-links"
+            value={choice.id}
+            checked={preferences.external_links === choice.id}
+            onchange={() => void save({ external_links: choice.id })}
+          />
+          <span>
+            {choice.label}
+            <span class="muted detail">{choice.detail}</span>
+          </span>
+        </label>
+      {/each}
+      <label class="names">
+        <span>Approved sites</span>
+        <textarea
+          rows="3"
+          spellcheck="false"
+          aria-describedby="sites-hint"
+          aria-invalid={sitesError !== null}
+          value={preferences.approved_sites.join('\n')}
+          onblur={(event) => commitSites(event.currentTarget)}
+        ></textarea>
+      </label>
+      <p id="sites-hint" class="muted">
+        One per line: a host name such as docs.rs, matched exactly, or *. and a host name, such as *.example.com, for every site under it.
+        Only https links open at once. Saved when you leave the field.
+      </p>
+      {#if sitesError !== null}<p class="error" role="alert">{sitesError}</p>{/if}
     </fieldset>
 
     <fieldset>
@@ -235,7 +296,8 @@
     font: inherit;
     resize: vertical;
   }
-  .minutes input[aria-invalid='true'] {
+  .minutes input[aria-invalid='true'],
+  .names textarea[aria-invalid='true'] {
     border-color: var(--danger);
   }
   .error {

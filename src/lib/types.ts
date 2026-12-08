@@ -115,6 +115,9 @@ export type CardDetail = { fields: CardField[]; content: CardContent };
 
 export type CardLayout = 'stacked' | 'title_left' | 'title_right';
 
+/** What a link in rendered Markdown does when no approved site matches it. */
+export type ExternalLinks = 'nothing' | 'ask' | 'open';
+
 /** The Settings page's choices, saved in settings.json. Core refuses `auto_refresh_minutes`
  *  outside 1 to 1440. `start_folded_lanes` and `start_folded_readiness` name the lanes that start
  *  folded in each Project view mode. */
@@ -126,6 +129,9 @@ export type Preferences = {
   start_folded_readiness: string[];
   markdown_preview: boolean;
   word_wrap: boolean;
+  external_links: ExternalLinks;
+  /** Host names, or `*.` and a host name, whose `https` links open at once. Lowercase. */
+  approved_sites: string[];
 };
 
 export type DevicePrompt = { user_code: string; verification_uri: string; expires_in: number };

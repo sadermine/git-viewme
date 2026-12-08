@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardColumns, parseLaneNames, parseMinutes, refreshAfter, wordWrap } from '../src/lib/settings.ts';
+import { cardColumns, parseLaneNames, parseMinutes, parseSites, refreshAfter, wordWrap } from '../src/lib/settings.ts';
 
 const MINUTE = 60_000;
+
+test('parseSites_one_entry_per_line_is_trimmed_lowercased_with_blanks_and_repeats_dropped', () => {
+  assert.deepEqual(parseSites(' Docs.RS \r\n\n*.example.com\ndocs.rs\n'), { ok: true, sites: ['docs.rs', '*.example.com'] });
+  assert.deepEqual(parseSites(''), { ok: true, sites: [] });
+});
+
+test('parseSites_refuses_the_first_line_that_is_not_a_host_name', () => {
+  for (const line of ['https://docs.rs', 'docs.rs/x', '*', 'a b', '.rs', 'docs..rs', 'docs.rs.', 'a.*.com', `${'a.'.repeat(126)}com`]) {
+    const parsed = parseSites(`github.com\n${line}`);
+    assert.equal(parsed.ok, false, `${JSON.stringify(line)} was accepted`);
+    assert.match(parsed.message, /is not a site/);
+  }
+});
 
 test('parseLaneNames_one_name_per_line_is_trimmed_with_empty_lines_dropped', () => {
   assert.deepEqual(parseLaneNames(' Backlog \r\n\n  \nIn progress, review\n'), ['Backlog', 'In progress, review']);
