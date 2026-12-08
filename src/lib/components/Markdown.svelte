@@ -1,19 +1,21 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import * as api from '#lib/api.ts';
+  import { headingId } from '#lib/files.ts';
   import { linkAction } from '#lib/reader.ts';
   import { settings } from '#lib/settings.svelte.ts';
   import { wordWrap } from '#lib/settings.ts';
   import type { RenderedHtml } from '#lib/types.ts';
   import LinkPrompt from './LinkPrompt.svelte';
 
-  let { html }: { html: RenderedHtml } = $props();
+  let { html, openInApp }: { html: RenderedHtml; openInApp?: (href: string) => boolean } = $props();
 
   /** The link the Ask first dialog is asking about, and the anchor that gets the focus back. */
   let asking = $state<{ href: string; anchor: HTMLAnchorElement } | null>(null);
 
-  /** A link in rendered Markdown never navigates the window: every anchor's default is canceled,
-   *  and `linkAction` decides whether it opens in the system browser, asks first or does nothing. */
+  /** A link in rendered Markdown never navigates the window: every anchor's default is canceled.
+   *  A `#` link scrolls to its heading in this block, a link `openInApp` takes opens in the app, and
+   *  `linkAction` decides whether any other opens in the system browser, asks first or does nothing. */
   function guardLinks(element: HTMLElement) {
     const follow = (event: MouseEvent) => {
       const anchor = (event.target as Element | null)?.closest('a');
@@ -21,7 +23,17 @@
       event.preventDefault();
       // auxclick fires for the right button too, which opens no link.
       if (event.button > 1) return;
-      const href = anchor.getAttribute('href') ?? '';
+      const href = anchor.getAttribute('href');
+      if (href === null) return;
+      const id = headingId(href);
+      if (id !== null) {
+        // Compared, never built into a selector, so the fragment cannot change what is matched.
+        Array.from(element.querySelectorAll('[id]'))
+          .find((heading) => heading.id === id)
+          ?.scrollIntoView();
+        return;
+      }
+      if (openInApp?.(href) === true) return;
       const action = linkAction(href, settings.preferences);
       if (action === 'open') void api.openExternal(href);
       else if (action === 'ask') asking = { href, anchor };
@@ -35,7 +47,8 @@
   }
 </script>
 
-<!-- RenderedHtml from core's render_markdown: raw HTML shown as text, http and https links only. -->
+<!-- RenderedHtml from core's render_markdown or render_markdown_file: raw HTML shown as text, and no
+     link but http, https, a `#` heading or, in a file, a resolved GitHub address. -->
 <div class="markdown" class:nowrap={!wordWrap(settings.preferences)} {@attach guardLinks}>{@html html}</div>
 {#if asking !== null}
   {@const { href, anchor } = asking}

@@ -21,7 +21,7 @@ permissions:
 # neither green nor red.
 # A draft's run, whose build is skipped, takes a group of its own, so it never cancels a run that
 # builds. In one group, a push to a draft whose run GitHub creates after the ready_for_review run
-# cancels that run and leaves the head with no build (sadermine/sader-trader #487).
+# cancels that run and leaves the head with no build (a sadermine repository's PR #487).
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event.pull_request.draft && 'draft' || 'build' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

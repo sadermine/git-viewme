@@ -1,7 +1,18 @@
-use git_viewme_core::render_markdown;
+use git_viewme_core::{FileAddress, render_markdown, render_markdown_file};
 
 fn html(markdown: &str) -> String {
     render_markdown(markdown).as_str().to_owned()
+}
+
+/// Renders as the file `docs/guide/intro.md` of `o/r` on `main`.
+fn file_html(markdown: &str) -> String {
+    let file = FileAddress {
+        owner: "o",
+        repo: "r",
+        branch: "main",
+        path: "docs/guide/intro.md",
+    };
+    render_markdown_file(markdown, &file).as_str().to_owned()
 }
 
 #[test]
@@ -80,4 +91,124 @@ fn render_markdown_renders_a_heading_a_list_and_a_code_block() {
         "{out}"
     );
     assert!(out.contains("<table>"), "{out}");
+}
+
+#[test]
+fn render_markdown_file_link_to_a_sibling_file_is_its_github_address() {
+    assert_eq!(
+        file_html("[a](setup.md)"),
+        "<p><a href=\"https://github.com/o/r/blob/main/docs/guide/setup.md\" title=\"https://github.com/o/r/blob/main/docs/guide/setup.md\">a</a></p>
+"
+    );
+}
+
+#[test]
+fn render_markdown_file_link_up_a_folder_and_from_the_root_resolve() {
+    assert_eq!(
+        file_html("[a](../api.md)"),
+        "<p><a href=\"https://github.com/o/r/blob/main/docs/api.md\" title=\"https://github.com/o/r/blob/main/docs/api.md\">a</a></p>
+"
+    );
+    assert_eq!(
+        file_html("[a](/README.md)"),
+        "<p><a href=\"https://github.com/o/r/blob/main/README.md\" title=\"https://github.com/o/r/blob/main/README.md\">a</a></p>
+"
+    );
+}
+
+#[test]
+fn render_markdown_file_link_above_the_root_keeps_its_text_and_no_link() {
+    assert_eq!(
+        file_html("[a](../../../x.md)"),
+        "<p>a</p>
+"
+    );
+    assert_eq!(
+        file_html("[a](%2e%2e/%2e%2e/%2e%2e/x.md)"),
+        "<p>a</p>
+"
+    );
+}
+
+#[test]
+fn render_markdown_file_heading_link_keeps_its_fragment_and_the_heading_gets_an_id() {
+    assert_eq!(
+        file_html("[a](#install)"),
+        "<p><a href=\"#install\" title=\"#install\">a</a></p>
+"
+    );
+    assert_eq!(
+        file_html("## Install"),
+        "<h2 id=\"user-content-install\">Install</h2>
+"
+    );
+}
+
+#[test]
+fn render_markdown_file_repeated_heading_gets_a_numbered_id() {
+    let out = file_html(
+        "## Install
+
+## Install
+",
+    );
+    assert!(
+        out.contains("<h2 id=\"user-content-install\">Install</h2>"),
+        "{out}"
+    );
+    assert!(
+        out.contains("<h2 id=\"user-content-install-1\">Install</h2>"),
+        "{out}"
+    );
+}
+
+#[test]
+fn render_markdown_file_link_with_another_scheme_keeps_its_text_and_no_link() {
+    for markdown in [
+        "[a](javascript:alert(1))",
+        "[a](ftp://x/y)",
+        "[a](//x/y)",
+        "<a@b.com>",
+    ] {
+        let out = file_html(markdown);
+        assert!(!out.contains("<a"), "{markdown}: {out}");
+        assert!(out.contains('a'), "{markdown}: {out}");
+    }
+}
+
+#[test]
+fn render_markdown_file_link_to_a_folder_is_a_tree_address() {
+    assert_eq!(
+        file_html("[a](../)"),
+        "<p><a href=\"https://github.com/o/r/tree/main/docs\" title=\"https://github.com/o/r/tree/main/docs\">a</a></p>
+"
+    );
+}
+
+#[test]
+fn render_markdown_file_link_encodes_each_segment() {
+    assert_eq!(
+        file_html("[a](my%20file.md)"),
+        "<p><a href=\"https://github.com/o/r/blob/main/docs/guide/my%20file.md\" title=\"https://github.com/o/r/blob/main/docs/guide/my%20file.md\">a</a></p>
+"
+    );
+}
+
+#[test]
+fn render_markdown_a_card_keeps_no_relative_link_and_no_heading_id() {
+    assert_eq!(
+        html("[a](setup.md)"),
+        "<p>a</p>
+"
+    );
+    assert_eq!(
+        html("[a](#install)"),
+        "<p>a</p>
+"
+    );
+    assert_eq!(
+        html("## Install"),
+        "<h2>Install</h2>
+"
+    );
 }
