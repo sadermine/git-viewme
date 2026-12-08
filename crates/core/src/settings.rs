@@ -102,6 +102,65 @@ impl From<RefreshMinutes> for u32 {
     }
 }
 
+/// What a link in rendered Markdown does when no approved site matches it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExternalLinks {
+    /// The link does nothing.
+    Nothing,
+    /// A dialog shows the address and opens it only when the user says so.
+    #[default]
+    Ask,
+    /// The link opens in the browser with no prompt.
+    Open,
+}
+
+/// A site whose `https` links open at once: a host name matched exactly, or `*.` and a host name,
+/// which matches every subdomain of it but not the name itself. Stored lowercase.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ApprovedSite(String);
+
+impl ApprovedSite {
+    const MAX_HOST: usize = 253;
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for ApprovedSite {
+    type Error = String;
+
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        let value = raw.trim().to_ascii_lowercase();
+        let host = value.strip_prefix("*.").unwrap_or(&value);
+        let valid = !host.is_empty()
+            && host.len() <= Self::MAX_HOST
+            && host.split('.').all(|label| {
+                !label.is_empty()
+                    && label
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            });
+        if valid {
+            Ok(Self(value))
+        } else {
+            Err(format!(
+                "\"{}\" is not a site. Enter a host name such as docs.rs, or *. and a host name \
+                 such as *.example.com: letters, digits, hyphens and dots, with no scheme or path.",
+                raw.trim()
+            ))
+        }
+    }
+}
+
+impl From<ApprovedSite> for String {
+    fn from(site: ApprovedSite) -> Self {
+        site.0
+    }
+}
+
 /// The user's choices on the Settings page. A key missing from `settings.json`, as in a file
 /// written before these settings existed, gets its default.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +179,11 @@ pub struct Preferences {
     /// Whether long lines in the Files view and in a card's code blocks wrap rather than scroll
     /// sideways.
     pub word_wrap: bool,
+    /// What a link in rendered Markdown does when no approved site matches it.
+    pub external_links: ExternalLinks,
+    /// The sites whose `https` links in rendered Markdown open at once. A saved empty list stays
+    /// empty; only a missing key gets the default.
+    pub approved_sites: Vec<ApprovedSite>,
 }
 
 impl Default for Preferences {
@@ -132,6 +196,8 @@ impl Default for Preferences {
             start_folded_readiness: vec!["Done".to_owned()],
             markdown_preview: true,
             word_wrap: true,
+            external_links: ExternalLinks::default(),
+            approved_sites: vec![ApprovedSite("github.com".to_owned())],
         }
     }
 }
@@ -251,6 +317,8 @@ mod tests {
             start_folded_readiness: Vec::new(),
             markdown_preview: false,
             word_wrap: false,
+            external_links: ExternalLinks::Open,
+            approved_sites: vec![ApprovedSite::try_from("docs.rs".to_owned()).unwrap()],
         }
     }
 

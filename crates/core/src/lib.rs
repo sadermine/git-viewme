@@ -28,8 +28,8 @@ pub use markdown::{FileAddress, RenderedHtml, render_markdown, render_markdown_f
 pub use pulls::{pull_request_changes_from_pages, pull_requests_from_graphql_pages};
 pub use repos::repos_from_pages;
 pub use settings::{
-    CardLayout, ClientId, Preferences, RefreshMinutes, client_id, preferences,
-    preferences_from_json, save_client_id, save_preferences,
+    ApprovedSite, CardLayout, ClientId, ExternalLinks, Preferences, RefreshMinutes, client_id,
+    preferences, preferences_from_json, save_client_id, save_preferences,
 };
 pub use token::{delete_token, is_signed_in};
 

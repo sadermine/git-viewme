@@ -39,8 +39,9 @@ pub struct FileAddress<'a> {
 }
 
 /// Renders GitHub Markdown to HTML that runs nothing when shown. Raw HTML is shown as text, a link
-/// keeps its destination only when it is `http` or `https`, and an image becomes a link to its
-/// source showing its alt text, because the app loads no remote image.
+/// keeps its destination only when it is `http` or `https`, with that destination as its title so
+/// hovering shows where it goes, and an image becomes a link to its source showing its alt text,
+/// because the app loads no remote image.
 pub fn render_markdown(markdown: &str) -> RenderedHtml {
     render(markdown, None)
 }
@@ -64,15 +65,15 @@ fn render(markdown: &str, file: Option<&FileAddress<'_>>) -> RenderedHtml {
             Event::Start(Tag::Link {
                 link_type,
                 dest_url,
-                title,
                 id,
-            }) => open(&mut opened, file, link_type, dest_url, title, id),
+                ..
+            }) => open(&mut opened, file, link_type, dest_url, id),
             Event::Start(Tag::Image {
                 link_type,
                 dest_url,
-                title,
                 id,
-            }) => open(&mut opened, file, link_type, dest_url, title, id),
+                ..
+            }) => open(&mut opened, file, link_type, dest_url, id),
             Event::End(TagEnd::Link | TagEnd::Image) => match opened.pop() {
                 Some(Opened::Link) => Some(Event::End(TagEnd::Link)),
                 _ => None,
@@ -95,7 +96,6 @@ fn open<'a>(
     file: Option<&FileAddress<'_>>,
     link_type: LinkType,
     dest_url: CowStr<'a>,
-    title: CowStr<'a>,
     id: CowStr<'a>,
 ) -> Option<Event<'a>> {
     // A link or image inside a kept link stays its text, since a link cannot hold a link.
@@ -105,10 +105,11 @@ fn open<'a>(
     {
         Some(dest_url) => {
             opened.push(Opened::Link);
+            // The title is the kept address, never the author's own, so the hover cannot show another.
             Some(Event::Start(Tag::Link {
                 link_type,
+                title: dest_url.clone(),
                 dest_url,
-                title,
                 id,
             }))
         }

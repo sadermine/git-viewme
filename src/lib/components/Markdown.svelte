@@ -1,21 +1,28 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import * as api from '#lib/api.ts';
   import { headingId } from '#lib/files.ts';
-  import { opensOnGitHub } from '#lib/reader.ts';
+  import { linkAction } from '#lib/reader.ts';
   import { settings } from '#lib/settings.svelte.ts';
   import { wordWrap } from '#lib/settings.ts';
   import type { RenderedHtml } from '#lib/types.ts';
+  import LinkPrompt from './LinkPrompt.svelte';
 
   let { html, openInApp }: { html: RenderedHtml; openInApp?: (href: string) => boolean } = $props();
 
+  /** The link the Ask first dialog is asking about, and the anchor that gets the focus back. */
+  let asking = $state<{ href: string; anchor: HTMLAnchorElement } | null>(null);
+
   /** A link in rendered Markdown never navigates the window: every anchor's default is canceled.
    *  A `#` link scrolls to its heading in this block, a link `openInApp` takes opens in the app, and
-   *  any other GitHub link opens in the system browser. */
+   *  `linkAction` decides whether any other opens in the system browser, asks first or does nothing. */
   function guardLinks(element: HTMLElement) {
     const follow = (event: MouseEvent) => {
       const anchor = (event.target as Element | null)?.closest('a');
       if (anchor === null || anchor === undefined) return;
       event.preventDefault();
+      // auxclick fires for the right button too, which opens no link.
+      if (event.button > 1) return;
       const href = anchor.getAttribute('href');
       if (href === null) return;
       const id = headingId(href);
@@ -24,9 +31,12 @@
         Array.from(element.querySelectorAll('[id]'))
           .find((heading) => heading.id === id)
           ?.scrollIntoView();
-      } else if (openInApp?.(href) !== true && opensOnGitHub(href)) {
-        void api.openExternal(href);
+        return;
       }
+      if (openInApp?.(href) === true) return;
+      const action = linkAction(href, settings.preferences);
+      if (action === 'open') void api.openExternal(href);
+      else if (action === 'ask') asking = { href, anchor };
     };
     element.addEventListener('click', follow);
     element.addEventListener('auxclick', follow);
@@ -40,6 +50,20 @@
 <!-- RenderedHtml from core's render_markdown or render_markdown_file: raw HTML shown as text, and no
      link but http, https, a `#` heading or, in a file, a resolved GitHub address. -->
 <div class="markdown" class:nowrap={!wordWrap(settings.preferences)} {@attach guardLinks}>{@html html}</div>
+{#if asking !== null}
+  {@const { href, anchor } = asking}
+  <LinkPrompt
+    {href}
+    onclose={async () => {
+      // Read the anchor before clearing `asking`, and focus it only once the modal dialog has
+      // left the page, because the page around an open modal dialog is inert.
+      const link = anchor;
+      asking = null;
+      await tick();
+      link.focus();
+    }}
+  />
+{/if}
 
 <style>
   .markdown {
