@@ -40,4 +40,6 @@ test('headingId_a_fragment_is_its_user_content_id', () => {
   assert.equal(headingId('https://github.com/o/r'), null);
   assert.equal(headingId('setup.md#x'), null);
   assert.equal(headingId('#%ZZ'), null);
+  // An empty fragment names no heading, not the empty slug a heading of only emoji or punctuation gets.
+  assert.equal(headingId('#'), null);
 });

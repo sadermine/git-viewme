@@ -41,7 +41,7 @@ export function repoPath(href: string, on: OnScreen): string | null {
 /** The id core gives the heading a `#` link names, or null for any other link. Core's ids are
  *  lowercase, so the fragment is lowercased to match. */
 export function headingId(href: string): string | null {
-  if (!href.startsWith('#')) return null;
+  if (!href.startsWith('#') || href === '#') return null;
   const segment = decoded([href.slice(1)]);
   return segment === null ? null : `user-content-${segment[0].toLowerCase()}`;
 }
