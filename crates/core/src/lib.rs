@@ -24,7 +24,7 @@ pub use files::{file_content_from_response, tree_from_response};
 pub use github::GitHub;
 pub use issues::{issue_changes_from_pages, issue_numbers_from_graphql_pages, issues_from_pages};
 pub use lists::{IssueCache, ListCache, Listed, PullRequestCache};
-pub use markdown::{RenderedHtml, render_markdown};
+pub use markdown::{FileAddress, RenderedHtml, render_markdown, render_markdown_file};
 pub use pulls::{pull_request_changes_from_pages, pull_requests_from_graphql_pages};
 pub use repos::repos_from_pages;
 pub use settings::{
