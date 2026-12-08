@@ -64,9 +64,13 @@ test('linkAction_before_the_settings_load_does_nothing', () => {
   assert.equal(linkAction('https://github.com/o/r', null), 'nothing');
 });
 
-test('siteOf_gives_the_host_or_null', () => {
+test('siteOf_gives_the_host_of_an_https_link_or_null', () => {
   assert.equal(siteOf('https://Docs.RS:8443/serde'), 'docs.rs');
   assert.equal(siteOf('/o/r'), null);
+});
+
+test('siteOf_an_http_link_is_null_so_the_dialog_offers_no_checkbox', () => {
+  assert.equal(siteOf('http://docs.rs/serde'), null);
 });
 
 test('statusOf_reads_the_status_field_and_otherFields_leaves_it_out', () => {

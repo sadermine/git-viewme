@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import * as api from '#lib/api.ts';
   import { linkAction } from '#lib/reader.ts';
   import { settings } from '#lib/settings.svelte.ts';
@@ -40,9 +41,13 @@
   {@const { href, anchor } = asking}
   <LinkPrompt
     {href}
-    onclose={() => {
+    onclose={async () => {
+      // Read the anchor before clearing `asking`, and focus it only once the modal dialog has
+      // left the page, because the page around an open modal dialog is inert.
+      const link = anchor;
       asking = null;
-      anchor.focus();
+      await tick();
+      link.focus();
     }}
   />
 {/if}

@@ -31,10 +31,12 @@ export function linkAction(
   return preferences.external_links;
 }
 
-/** The host a link goes to, as `linkAction` reads it, or null when the link is not an address. */
+/** The host an `https` link goes to, as `linkAction` reads it, or null for any other link, since
+ *  approving a site opens only its `https` links at once. */
 export function siteOf(href: string): string | null {
   try {
-    return new URL(href).hostname;
+    const url = new URL(href);
+    return url.protocol === 'https:' ? url.hostname : null;
   } catch {
     return null;
   }
