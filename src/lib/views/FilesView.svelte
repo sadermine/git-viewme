@@ -89,7 +89,7 @@
     const parts = path.split('/');
     for (let i = 1; i < parts.length; i++) expanded.add(parts.slice(0, i).join('/'));
     if (entry.kind === 'dir') expanded.add(path);
-    else open(path);
+    else if (path !== selectedPath) open(path);
     void tick().then(() => {
       // Compared, never built into a selector, so a path cannot change what is matched.
       const row = Array.from(nav?.querySelectorAll<HTMLElement>('[data-path]') ?? []).find(

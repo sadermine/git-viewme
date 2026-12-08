@@ -100,7 +100,9 @@ fn open<'a>(
 ) -> Option<Event<'a>> {
     // A link or image inside a kept link stays its text, since a link cannot hold a link.
     let inside_a_link = opened.iter().any(|link| matches!(link, Opened::Link));
-    match kept_destination(dest_url, file).filter(|_| !inside_a_link) {
+    match kept_destination(dest_url, file)
+        .filter(|_| !inside_a_link && link_type != LinkType::Email)
+    {
         Some(dest_url) => {
             opened.push(Opened::Link);
             Some(Event::Start(Tag::Link {

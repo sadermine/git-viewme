@@ -148,7 +148,12 @@ fn render_markdown_file_repeated_heading_gets_a_numbered_id() {
 
 #[test]
 fn render_markdown_file_link_with_another_scheme_keeps_its_text_and_no_link() {
-    for markdown in ["[a](javascript:alert(1))", "[a](ftp://x/y)", "[a](//x/y)"] {
+    for markdown in [
+        "[a](javascript:alert(1))",
+        "[a](ftp://x/y)",
+        "[a](//x/y)",
+        "<a@b.com>",
+    ] {
         let out = file_html(markdown);
         assert!(!out.contains("<a"), "{markdown}: {out}");
         assert!(out.contains('a'), "{markdown}: {out}");
