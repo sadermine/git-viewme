@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import * as api from '#lib/api.ts';
   import LoadView from '#lib/components/LoadView.svelte';
   import Markdown from '#lib/components/Markdown.svelte';
@@ -10,11 +11,18 @@
     card,
     load,
     onclose,
+    status,
+    banner,
   }: {
     /** From the board, so the header shows while the rest loads. */
     card: { title: string; number: number | null; url: string };
     load: Load<CardDetail>;
     onclose: () => void;
+    /** The Status value, given the fetched one to show when the card is no longer on the board.
+     *  The Project view passes it, so every move goes through its `move`. */
+    status: Snippet<[string]>;
+    /** This card's refused move, if any, pinned under the header. */
+    banner: Snippet;
   } = $props();
 
   const PULL_STATUS: Record<PullRequestStatus, string> = {
@@ -59,8 +67,9 @@
       {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
     </h2>
     <button onclick={() => api.openExternal(card.url)}>Open on GitHub</button>
-    <button {@attach focusClose} onclick={onclose}>Close</button>
+    <button data-close {@attach focusClose} onclick={onclose}>Close</button>
   </header>
+  {@render banner()}
   <div class="scroll">
     <LoadView {load}>
       {#snippet children(detail)}
@@ -88,7 +97,7 @@
             {/if}
             <div class="row">
               <span class="key">Status</span>
-              <span>{statusOf(detail.fields) ?? 'Not set'}</span>
+              {@render status(statusOf(detail.fields) ?? 'Not set')}
             </div>
             {#each otherFields(detail.fields) as field, index (index)}
               <div class="row">

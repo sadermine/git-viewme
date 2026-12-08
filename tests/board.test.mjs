@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   BUILT_IN_TEMPLATE,
   couldBeReady,
+  dismissRefusal,
   dragOver,
   isFolded,
   moveTargets,
@@ -512,4 +513,34 @@ test('notDone_drops_by_one_when_a_card_moves_to_done_and_rises_when_it_moves_bac
   assert.equal(notDone(shown), 1);
   placeCard(shown, 'a', 'Ready');
   assert.equal(notDone(shown), 2);
+});
+
+const refusal = (itemId) => ({ itemId, title: itemId, error: { kind: 'forbidden', message: 'no' } });
+
+test('dismissRefusal_drops_that_cards_line_and_keeps_the_others', () => {
+  const store = new Map([['P', [refusal('a'), refusal('b'), refusal('c')]]]);
+  dismissRefusal(store, 'P', 'b');
+  assert.deepEqual(store.get('P').map((each) => each.itemId), ['a', 'c']);
+  dismissRefusal(store, 'P', 'a');
+  dismissRefusal(store, 'P', 'c');
+  assert.equal(store.has('P'), false);
+});
+
+test('dismissRefusal_leaves_another_projects_lines', () => {
+  const store = new Map([
+    ['P', [refusal('a')]],
+    ['Q', [refusal('a'), refusal('b')]],
+  ]);
+  dismissRefusal(store, 'P', 'a');
+  assert.equal(store.has('P'), false);
+  assert.deepEqual(store.get('Q').map((each) => each.itemId), ['a', 'b']);
+});
+
+test('dismissRefusal_of_a_card_with_no_line_changes_nothing', () => {
+  const lines = [refusal('a')];
+  const store = new Map([['P', lines]]);
+  dismissRefusal(store, 'P', 'x');
+  dismissRefusal(store, 'Q', 'a');
+  assert.equal(store.get('P'), lines);
+  assert.deepEqual([...store.keys()], ['P']);
 });

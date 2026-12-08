@@ -6,8 +6,10 @@ import type { ViewId } from './views';
 export type RepoTabState = { view: ViewId; selectedPath: string | null };
 
 /** A card move GitHub refused, shown above that project's board until it is dismissed or the card
- *  is moved again. */
-export type MoveRefusal = { itemId: string; title: string; error: CoreError };
+ *  is moved again. `from` and `to` are the names of the lane the card left and the lane it was
+ *  moving to, as shown when the move began; the card reader's banner names them, because after the
+ *  undo the board no longer shows where the card was going. */
+export type MoveRefusal = { itemId: string; title: string; from: string; to: string; error: CoreError };
 
 /** The Settings tab: not in the strip, in it behind a repository tab, or on screen. One state
  *  rather than an entry in `openTabs`, so there can never be two. */
