@@ -1502,6 +1502,7 @@ dependencies = [
  "httpdate",
  "humantime",
  "keyring",
+ "percent-encoding",
  "pulldown-cmark",
  "reqwest",
  "serde",

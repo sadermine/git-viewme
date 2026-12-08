@@ -5,7 +5,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 
-use crate::{CoreError, FileContent, GitHub, RepoRef, TreeEntry, TreeEntryKind, render_markdown};
+use crate::{
+    CoreError, FileAddress, FileContent, GitHub, RepoRef, TreeEntry, TreeEntryKind,
+    render_markdown_file,
+};
 
 /// Files above this size are not fetched as text. GitHub's contents API stops returning content
 /// at the same size.
@@ -35,7 +38,13 @@ impl GitHub {
         let mut segments = vec!["repos", &repo.owner, &repo.name, "contents"];
         segments.extend(path.split('/'));
         let body = self.get(&segments, &[("ref", branch)]).await?;
-        file_content_from_response(path, &body)
+        let file = FileAddress {
+            owner: &repo.owner,
+            repo: &repo.name,
+            branch,
+            path,
+        };
+        file_content_from_response(&file, &body)
     }
 }
 
@@ -86,16 +95,20 @@ fn display_order(a: &TreeEntry, b: &TreeEntry) -> Ordering {
 }
 
 /// Turns a contents-API response for one file into text, or says why it is not shown as text. A
-/// Markdown file's text carries its rendering too.
-pub fn file_content_from_response(path: &str, body: &str) -> Result<FileContent, CoreError> {
-    let file: Contents = serde_json::from_str(body).map_err(|error| {
+/// Markdown file's text carries its rendering too, with its relative links resolved against the
+/// file's address.
+pub fn file_content_from_response(
+    file: &FileAddress<'_>,
+    body: &str,
+) -> Result<FileContent, CoreError> {
+    let contents: Contents = serde_json::from_str(body).map_err(|error| {
         CoreError::other(format!("GitHub sent unexpected file content: {error}"))
     })?;
-    let size = file.size;
+    let size = contents.size;
     if size > MAX_TEXT_SIZE {
         return Ok(FileContent::TooLarge { size });
     }
-    let (Some("base64"), Some(encoded)) = (file.encoding.as_deref(), file.content) else {
+    let (Some("base64"), Some(encoded)) = (contents.encoding.as_deref(), contents.content) else {
         return Ok(FileContent::Binary { size });
     };
     let compact: String = encoded.split_whitespace().collect();
@@ -113,7 +126,7 @@ pub fn file_content_from_response(path: &str, body: &str) -> Result<FileContent,
                 .strip_prefix('\u{feff}')
                 .map(str::to_owned)
                 .unwrap_or(text);
-            let markdown = is_markdown(path).then(|| render_markdown(&text));
+            let markdown = is_markdown(file.path).then(|| render_markdown_file(&text, file));
             Ok(FileContent::Text { text, markdown })
         }
         Err(_) => Ok(FileContent::Binary { size }),

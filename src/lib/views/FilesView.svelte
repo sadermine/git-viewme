@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import * as api from '#lib/api.ts';
   import LoadView from '#lib/components/LoadView.svelte';
   import Markdown from '#lib/components/Markdown.svelte';
   import Notice from '#lib/components/Notice.svelte';
+  import { repoPath } from '#lib/files.ts';
   import { chain } from '#lib/refresh.ts';
   import { Load } from '#lib/session.svelte.ts';
   import { settings } from '#lib/settings.svelte.ts';
@@ -68,6 +70,38 @@
     update({ selectedPath: path });
   }
 
+  let nav = $state<HTMLElement>();
+
+  /** Opens a link of a Markdown file in the app when it names a path the tree on screen lists, in
+   *  the repository and branch on screen: a file opens with its folders expanded, a folder expands.
+   *  Returns false for any other link, so it opens on GitHub as any GitHub link does. */
+  function follow(href: string): boolean {
+    if (branch === null) return false;
+    const path = repoPath(href, { owner, name, branch });
+    const state = tree?.current.state;
+    if (path === null || state?.kind !== 'ready') return false;
+    if (path === '') {
+      nav?.scrollTo({ top: 0 });
+      return true;
+    }
+    const entry = state.value.find((item) => item.path === path);
+    if (entry === undefined) return false;
+    const parts = path.split('/');
+    for (let i = 1; i < parts.length; i++) expanded.add(parts.slice(0, i).join('/'));
+    if (entry.kind === 'dir') expanded.add(path);
+    else open(path);
+    void tick().then(() => {
+      // Compared, never built into a selector, so a path cannot change what is matched.
+      const row = Array.from(nav?.querySelectorAll<HTMLElement>('[data-path]') ?? []).find(
+        (item) => item.dataset.path === path,
+      );
+      row?.scrollIntoView({ block: 'nearest' });
+      // The link that had the focus went with the file it was in.
+      if (entry.kind === 'file') row?.focus();
+    });
+    return true;
+  }
+
   /** Relies on core returning the tree depth first, so a collapsed folder's contents follow it. */
   function visible(entries: TreeEntry[]): TreeEntry[] {
     const out: TreeEntry[] = [];
@@ -112,10 +146,11 @@
   <LoadView load={tree}>
     {#snippet children(entries)}
       <div class="files">
-        <nav class="tree" aria-label="Files">
+        <nav class="tree" aria-label="Files" bind:this={nav}>
           {#each visible(entries) as entry (entry.path)}
             <button
               class="row"
+              data-path={entry.path}
               class:selected={entry.path === selectedPath}
               style:padding-left="{8 + depth(entry.path) * 14}px"
               title={entry.path}
@@ -153,7 +188,7 @@
               {#snippet children(file)}
                 {#if file.kind === 'text' && file.markdown !== null && preview}
                   <div class="preview">
-                    <div class="page"><Markdown html={file.markdown} /></div>
+                    <div class="page"><Markdown html={file.markdown} openInApp={follow} /></div>
                   </div>
                 {:else if file.kind === 'text'}
                   {@const numbered = lines(file.text)}
