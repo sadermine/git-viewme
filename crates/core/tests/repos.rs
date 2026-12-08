@@ -28,7 +28,7 @@ fn repos_from_pages_sorts_by_owner_then_name_ignoring_case() {
     ]));
     let second = page(json!([node(
         "sadermine",
-        "Ai-usage-widget",
+        "Another-repo",
         Some("main"),
         json!([])
     )]));
@@ -43,7 +43,7 @@ fn repos_from_pages_sorts_by_owner_then_name_ignoring_case() {
         names,
         [
             "Sader-Agents/scratch",
-            "sadermine/Ai-usage-widget",
+            "sadermine/Another-repo",
             "sadermine/git-viewme"
         ]
     );
@@ -53,11 +53,11 @@ fn repos_from_pages_sorts_by_owner_then_name_ignoring_case() {
 fn repos_from_pages_maps_empty_repository_and_linked_projects() {
     let projects = json!([{
         "number": 7,
-        "title": "Trader board",
+        "title": "Sample board",
         "url": "https://github.com/users/sadermine/projects/7",
         "owner": { "login": "sadermine" }
     }]);
-    let body = page(json!([node("sadermine", "sader-trader", None, projects)]));
+    let body = page(json!([node("sadermine", "sample-repo", None, projects)]));
 
     let repos = repos_from_pages([body.as_str()]).unwrap();
 
@@ -66,15 +66,15 @@ fn repos_from_pages_maps_empty_repository_and_linked_projects() {
         [Repo {
             r#ref: RepoRef {
                 owner: "sadermine".into(),
-                name: "sader-trader".into()
+                name: "sample-repo".into()
             },
             default_branch: None,
-            html_url: "https://github.com/sadermine/sader-trader".into(),
+            html_url: "https://github.com/sadermine/sample-repo".into(),
             private: true,
             linked_projects: vec![ProjectRef {
                 owner: "sadermine".into(),
                 number: 7,
-                title: "Trader board".into(),
+                title: "Sample board".into(),
                 url: "https://github.com/users/sadermine/projects/7".into()
             }],
         }]
