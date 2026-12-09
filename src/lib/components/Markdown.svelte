@@ -48,7 +48,8 @@
 </script>
 
 <!-- RenderedHtml from core's render_markdown or render_markdown_file: raw HTML shown as text, and no
-     link but http, https, a `#` heading or, in a file, a resolved GitHub address. -->
+     link but http, https, a `#` heading or, in a file, a resolved GitHub address. The one image is a
+     file's image from its own repository, an <img> whose source is a `data:` URL core built. -->
 <div class="markdown" class:nowrap={!wordWrap(settings.preferences)} {@attach guardLinks}>{@html html}</div>
 {#if asking !== null}
   {@const { href, anchor } = asking}
@@ -72,6 +73,9 @@
   }
   .markdown :global(a) {
     color: var(--accent);
+  }
+  .markdown :global(img) {
+    max-width: 100%;
   }
   .markdown :global(pre) {
     padding: 8px;

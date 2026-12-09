@@ -1,12 +1,15 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use percent_encoding::percent_decode_str;
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 use reqwest::Url;
 use serde::{Serialize, Serializer};
 
-/// HTML made from GitHub text by `render_markdown` or `render_markdown_file`, the only ways to
-/// build one, so text anyone can write on an issue or in a file reaches the interface as HTML only
+/// HTML made from GitHub text by `render_markdown`, `render_markdown_file` or
+/// `render_markdown_file_with`, the only ways to build one, so text anyone can write on an issue or in a file reaches the interface as HTML only
 /// through them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderedHtml(String);
@@ -26,7 +29,55 @@ impl Serialize for RenderedHtml {
 /// What a link or image start became, so its end is written to match.
 enum Opened {
     Link,
+    Image,
     Dropped,
+}
+
+/// At most this many images of one Markdown file are fetched from its repository.
+const MAX_REPO_IMAGES: usize = 20;
+
+/// The image types fetched from a repository, by extension, with the media type each is shown as.
+const IMAGE_TYPES: [(&str, &str); 6] = [
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("webp", "image/webp"),
+    ("svg", "image/svg+xml"),
+];
+
+/// Images fetched from a file's repository, each a `data:` URL keyed by its repository path. `add`
+/// is the one way in, and it builds the URL itself, so the only `src` a rendered file can hold is
+/// `data:image/<one of five types>;base64,` followed by the bytes GitHub sent.
+#[derive(Default)]
+pub(crate) struct RepoImages {
+    urls: HashMap<String, String>,
+}
+
+impl RepoImages {
+    /// Keeps the image at `path`, typed by its extension. A path of no known image type is left out.
+    pub(crate) fn add(&mut self, path: &str, bytes: &[u8]) {
+        if let Some(media_type) = media_type(path) {
+            let url = format!("data:{media_type};base64,{}", STANDARD.encode(bytes));
+            self.urls.insert(path.to_owned(), url);
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.urls.is_empty()
+    }
+
+    fn get(&self, path: &str) -> Option<&str> {
+        self.urls.get(path).map(String::as_str)
+    }
+}
+
+fn media_type(path: &str) -> Option<&'static str> {
+    let extension = Path::new(path).extension()?;
+    IMAGE_TYPES
+        .iter()
+        .find(|(known, _)| extension.eq_ignore_ascii_case(known))
+        .map(|(_, media_type)| *media_type)
 }
 
 /// Where a Markdown file lives, so a relative link in it can be resolved to a GitHub address.
@@ -43,21 +94,71 @@ pub struct FileAddress<'a> {
 /// hovering shows where it goes, and an image becomes a link to its source showing its alt text,
 /// because the app loads no remote image.
 pub fn render_markdown(markdown: &str) -> RenderedHtml {
-    render(markdown, None)
+    render(markdown, None, &RepoImages::default())
 }
 
 /// Renders a Markdown file as `render_markdown` does, except that a `#` link is kept as written, a
 /// relative link becomes the GitHub address of the path it resolves to, never one above the
 /// repository root, and each heading gets a `user-content-` id a `#` link can find.
 pub fn render_markdown_file(markdown: &str, file: &FileAddress<'_>) -> RenderedHtml {
-    render(markdown, Some(file))
+    render(markdown, Some(file), &RepoImages::default())
 }
 
-fn render(markdown: &str, file: Option<&FileAddress<'_>>) -> RenderedHtml {
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+/// Renders a Markdown file as `render_markdown_file` does, except that an image whose source
+/// resolves to a path held in `images` is shown, from its `data:` URL.
+pub(crate) fn render_markdown_file_with(
+    markdown: &str,
+    file: &FileAddress<'_>,
+    images: &RepoImages,
+) -> RenderedHtml {
+    render(markdown, Some(file), images)
+}
+
+/// The repository paths of the images a Markdown file shows from its own repository, to fetch for
+/// `render_markdown_file_with`: each source that is relative or starts with `/`, resolves inside
+/// the repository to a file and ends in one of `IMAGE_TYPES`. Distinct, in document order, and at
+/// most `MAX_REPO_IMAGES`.
+pub(crate) fn repository_images(markdown: &str, file: &FileAddress<'_>) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for event in Parser::new_ext(markdown, options()) {
+        let Event::Start(Tag::Image { dest_url, .. }) = event else {
+            continue;
+        };
+        let Some(path) = image_path(&dest_url, file) else {
+            continue;
+        };
+        if !paths.contains(&path) {
+            paths.push(path);
+            if paths.len() == MAX_REPO_IMAGES {
+                break;
+            }
+        }
+    }
+    paths
+}
+
+/// The repository path of an image source that names a file of one of `IMAGE_TYPES` in the
+/// repository, or `None`.
+fn image_path(dest: &str, file: &FileAddress<'_>) -> Option<String> {
+    if dest.is_empty() || dest.starts_with(['#', '?']) || dest.starts_with("//") || has_scheme(dest)
+    {
+        return None;
+    }
+    let resolved = resolve_path(dest, file.path)?;
+    if resolved.folder {
+        return None;
+    }
+    let path = resolved.path.join("/");
+    media_type(&path).map(|_| path)
+}
+
+fn options() -> Options {
+    Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS
+}
+
+fn render(markdown: &str, file: Option<&FileAddress<'_>>, images: &RepoImages) -> RenderedHtml {
     let mut opened = Vec::new();
-    let events: Vec<Event<'_>> = Parser::new_ext(markdown, options)
+    let events: Vec<Event<'_>> = Parser::new_ext(markdown, options())
         .filter_map(|event| match event {
             Event::Html(text) | Event::InlineHtml(text) => Some(Event::Text(text)),
             Event::Start(Tag::HtmlBlock) => Some(Event::Start(Tag::Paragraph)),
@@ -73,9 +174,25 @@ fn render(markdown: &str, file: Option<&FileAddress<'_>>) -> RenderedHtml {
                 dest_url,
                 id,
                 ..
-            }) => open(&mut opened, file, link_type, dest_url, id),
+            }) => match file
+                .and_then(|file| image_path(&dest_url, file))
+                .and_then(|path| images.get(&path))
+            {
+                Some(data_url) => {
+                    opened.push(Opened::Image);
+                    // The author's title is dropped, as a link's is.
+                    Some(Event::Start(Tag::Image {
+                        link_type,
+                        dest_url: data_url.to_owned().into(),
+                        title: CowStr::Borrowed(""),
+                        id,
+                    }))
+                }
+                None => open(&mut opened, file, link_type, dest_url, id),
+            },
             Event::End(TagEnd::Link | TagEnd::Image) => match opened.pop() {
                 Some(Opened::Link) => Some(Event::End(TagEnd::Link)),
+                Some(Opened::Image) => Some(Event::End(TagEnd::Image)),
                 _ => None,
             },
             event => Some(event),
@@ -158,12 +275,38 @@ fn has_scheme(dest: &str) -> bool {
 /// does not decode to a plain name. Each segment is decoded before `..` is applied, so `%2e%2e`
 /// climbs no further than `..`.
 fn resolve(dest: &str, file: &FileAddress<'_>) -> Option<String> {
+    let Resolved {
+        path,
+        folder,
+        fragment,
+    } = resolve_path(dest, file.path)?;
+    let mut url = Url::parse("https://github.com").expect("GitHub's address parses");
+    url.path_segments_mut()
+        .expect("GitHub's address has a path")
+        .clear()
+        .extend([file.owner, file.repo, if folder { "tree" } else { "blob" }])
+        .extend(file.branch.split('/'))
+        .extend(&path);
+    url.set_fragment(fragment);
+    Some(url.into())
+}
+
+/// A relative destination resolved against a file: the repository path it names, as decoded
+/// segments, whether that is a folder, and its fragment.
+struct Resolved<'d> {
+    path: Vec<String>,
+    folder: bool,
+    fragment: Option<&'d str>,
+}
+
+/// Resolves a relative destination as `resolve` describes, from the file at `file_path`.
+fn resolve_path<'d>(dest: &'d str, file_path: &str) -> Option<Resolved<'d>> {
     let (rest, fragment) = match dest.split_once('#') {
         Some((rest, fragment)) => (rest, Some(fragment)),
         None => (dest, None),
     };
     let rest = rest.split_once('?').map_or(rest, |(path, _)| path);
-    let mut path: Vec<String> = file.path.split('/').map(str::to_owned).collect();
+    let mut path: Vec<String> = file_path.split('/').map(str::to_owned).collect();
     let mut folder = false;
     if !rest.is_empty() {
         // The file's own name goes; an empty path names the file itself.
@@ -190,15 +333,11 @@ fn resolve(dest: &str, file: &FileAddress<'_>) -> Option<String> {
         folder = rest.ends_with('/') || matches!(last.as_ref(), "." | "..");
     }
     folder |= path.is_empty();
-    let mut url = Url::parse("https://github.com").expect("GitHub's address parses");
-    url.path_segments_mut()
-        .expect("GitHub's address has a path")
-        .clear()
-        .extend([file.owner, file.repo, if folder { "tree" } else { "blob" }])
-        .extend(file.branch.split('/'))
-        .extend(&path);
-    url.set_fragment(fragment);
-    Some(url.into())
+    Some(Resolved {
+        path,
+        folder,
+        fragment,
+    })
 }
 
 /// Gives every heading an id from its text, as GitHub does for a file: `user-content-` and the
