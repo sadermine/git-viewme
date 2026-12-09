@@ -9,8 +9,8 @@ use reqwest::Url;
 use serde::{Serialize, Serializer};
 
 /// HTML made from GitHub text by `render_markdown`, `render_markdown_file` or
-/// `render_markdown_file_with`, the only ways to build one, so text anyone can write on an issue or in a file reaches the interface as HTML only
-/// through them.
+/// `render_markdown_file_with`, the only ways to build one, so text anyone can write on an issue
+/// or in a file reaches the interface as HTML only through them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderedHtml(String);
 
@@ -55,7 +55,8 @@ pub(crate) struct RepoImages {
 }
 
 impl RepoImages {
-    /// Keeps the image at `path`, typed by its extension. A path of no known image type is left out.
+    /// Keeps the image at `path`, typed by its extension. A path of no known image type is left
+    /// out.
     pub(crate) fn add(&mut self, path: &str, bytes: &[u8]) {
         if let Some(media_type) = media_type(path) {
             let url = format!("data:{media_type};base64,{}", STANDARD.encode(bytes));

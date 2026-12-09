@@ -73,8 +73,8 @@ impl GitHub {
     }
 
     /// Fetches the images at `paths`, one after another. An image GitHub cannot find, or one that
-    /// is not a single file of at most `MAX_TEXT_SIZE` in base64, is left out. Any other error stops
-    /// the fetches, so a lost connection costs one timeout and not one per image, except
+    /// is not a single file of at most `MAX_TEXT_SIZE` in base64, is left out. Any other error
+    /// stops the fetches, so a lost connection costs one timeout and not one per image, except
     /// `Unauthorized`, which is passed on so the user is signed out.
     async fn repo_images(
         &self,
