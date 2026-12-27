@@ -153,6 +153,11 @@ export function laneOf(board: Board, itemId: string): Column | undefined {
   return board.columns.find((column) => column.cards.some((card) => card.item_id === itemId));
 }
 
+/** The accessible name of a button that shows a card's lane and opens its menu of lanes. */
+export function statusLabel(name: string, moving: boolean): string {
+  return moving ? `Status: ${name}, moving` : `Status: ${name}`;
+}
+
 /** The cards on the board whose lane is not Done, as `laneKind` decides it, so the count and the
  *  Readiness view agree on which lane is Done. The app's own lane of items with no status counts. */
 export function notDone(board: Board): number {

@@ -17,6 +17,7 @@ import {
   seedFolds,
   setViewState,
   startsFolded,
+  statusLabel,
   toggleFold,
   unblocks,
   upNext,
@@ -628,6 +629,11 @@ test('dismissRefusal_of_a_card_with_no_line_changes_nothing', () => {
   dismissRefusal(store, 'Q', 'a');
   assert.equal(store.get('P'), lines);
   assert.deepEqual([...store.keys()], ['P']);
+});
+
+test('statusLabel_names_the_lane_and_says_moving_during_a_move', () => {
+  assert.equal(statusLabel('In review', false), 'Status: In review');
+  assert.equal(statusLabel('In review', true), 'Status: In review, moving');
 });
 
 const STARTING_VIEW = { mode: 'lanes', upNextShown: true, doneShown: false, unlinkedHidden: false };
