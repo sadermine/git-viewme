@@ -184,11 +184,12 @@
   let stripFocusFor: string | null = null;
 
   /** Focuses the card's Move to button, or its lane name in the Graph, or, when the card has no
-   *  lane left to go to and so neither button, its open button, unless the user has since focused something else. A card moved into
-   *  a lane folded to a strip, or to Done while the Graph hides Done cards, is not on screen, so
-   *  that lane's strip button, or the Graph's Show Done toggle, takes the focus, and gives it back
-   *  to the card when a refused move puts the card back on screen. A strip or toggle the user
-   *  focused is something else, so only the stand-in focus given for this card is taken back. */
+   *  lane left to go to and so neither button, its open button, unless the user has since focused
+   *  something else. A card moved into a lane folded to a strip, or to Done while the Graph hides
+   *  Done cards, is not on screen, so that lane's strip button, or the Graph's Show Done toggle,
+   *  takes the focus, and gives it back to the card when a refused move puts the card back on
+   *  screen. A strip or toggle the user focused is something else, so only the stand-in focus given
+   *  for this card is taken back. */
   async function focusCard(itemId: string) {
     await tick();
     const active = document.activeElement;
@@ -423,7 +424,14 @@
   {#if lane === undefined || (targets.length === 0 && !busy)}
     <span class="chip {kind}">{lane?.name ?? ''}</span>
   {:else}
-    <div class="lane-control" onfocusout={leaveMenu}>
+    <div
+      class="lane-control"
+      role="presentation"
+      onfocusout={leaveMenu}
+      onkeydown={(event) => {
+        if (menuFor === card.item_id) menuKey(event, () => closeMenu(card.item_id));
+      }}
+    >
       <button
         class="chip {kind}"
         data-move={card.item_id}
@@ -445,7 +453,6 @@
           tabindex="-1"
           aria-label="Move {card.title} to"
           {@attach focusFirstItem}
-          onkeydown={(event) => menuKey(event, () => closeMenu(card.item_id))}
         >
           {#each targets as target (target.option_id)}
             <button
