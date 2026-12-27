@@ -121,6 +121,33 @@ export function toggleFold(store: Map<string, Folds>, projectKey: string, mode: 
   store.set(projectKey, { ...folds, flipped: { ...folds.flipped, [mode]: set } });
 }
 
+/** The Project view's modes, as its Lanes, Readiness and Graph buttons pick them. */
+export type BoardMode = 'lanes' | 'readiness' | 'graph';
+
+/** What the Project view shows of one project: the mode, whether Readiness shows the Up next panel,
+ *  whether the Graph draws the cards in lanes named Done, and whether it leaves out the cards with
+ *  no blocked-by or child link to another card shown. */
+export type ViewState = {
+  readonly mode: BoardMode;
+  readonly upNextShown: boolean;
+  readonly doneShown: boolean;
+  readonly unlinkedHidden: boolean;
+};
+
+/** How a project first shown in a session starts. */
+export const INITIAL_VIEW: ViewState = { mode: 'lanes', upNextShown: true, doneShown: false, unlinkedHidden: false };
+
+/** The project's view state, or the starting one when nothing has changed it or there is no project. */
+export function viewState(store: Map<string, ViewState>, projectKey: string | null): ViewState {
+  return (projectKey === null ? undefined : store.get(projectKey)) ?? INITIAL_VIEW;
+}
+
+/** Changes the values in `change` and keeps the project's others, storing a new entry so a reactive
+ *  map sees the change. */
+export function setViewState(store: Map<string, ViewState>, projectKey: string, change: Partial<ViewState>): void {
+  store.set(projectKey, { ...viewState(store, projectKey), ...change });
+}
+
 /** The lane the card with `itemId` is in, or undefined when it is not on the board. */
 export function laneOf(board: Board, itemId: string): Column | undefined {
   return board.columns.find((column) => column.cards.some((card) => card.item_id === itemId));

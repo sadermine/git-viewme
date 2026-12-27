@@ -17,13 +17,13 @@
     board: Board;
     /** Cards whose move GitHub has not answered, from ProjectView. */
     pending: Readonly<Record<string, string>>;
-    /** Whether the cards in lanes named Done are drawn. Kept by ProjectView, which also focuses the
-     *  toggle when a card moved to Done leaves the view. */
+    /** Whether the cards in lanes named Done are drawn. Kept in `Workspace.views`.
+     *  ProjectView focuses the toggle when a card moved to Done leaves the view. */
     doneShown: boolean;
     /** Turns `doneShown` over, through ProjectView. */
     onDoneToggle: () => void;
     /** Whether the cards with no blocked-by or child link to another card shown are left out. Kept
-     *  by ProjectView, so a refresh or a switch to another mode does not reset it. */
+     *  in `Workspace.views`, so it outlives the tab. */
     unlinkedHidden: boolean;
     /** Turns `unlinkedHidden` over, through ProjectView. */
     onUnlinkedToggle: () => void;
@@ -87,6 +87,7 @@
       return from === undefined || to === undefined ? [] : [{ ...edge, d: arrowPath(from, to) }];
     }),
   );
+  const clearedDrawn = $derived(arrows.some((arrow) => arrow.cleared));
 
   /** The chip class of a lane, by what the lane means to Readiness. */
   function chip(lane: Column | undefined): string {
@@ -166,10 +167,12 @@
         <svg width="36" height="10" aria-hidden="true"><path class="arrow" d="M2 5H34" /></svg>
         Blocker or open child card to the card waiting on it
       </li>
-      <li>
-        <svg width="36" height="10" aria-hidden="true"><path class="arrow cleared" d="M2 5H34" /></svg>
-        Cleared: the blocker or child is closed or in Done, or the waiting card is in Done
-      </li>
+      {#if clearedDrawn}
+        <li>
+          <svg width="36" height="10" aria-hidden="true"><path class="arrow cleared" d="M2 5H34" /></svg>
+          Cleared: the blocker or child is closed or in Done, or the waiting card is in Done
+        </li>
+      {/if}
       <li>
         <svg width="36" height="10" aria-hidden="true"><path class="arrow cycle" d="M2 5H34" /></svg>
         Cycle: the cards wait on each other
@@ -224,10 +227,11 @@
     min-width: 0;
     min-height: 0;
   }
+  /* Top-aligned, so Show Done stays under the pointer when the Cleared entry adds a legend row. */
   .bar {
     flex: none;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 6px 20px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
