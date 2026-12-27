@@ -262,7 +262,7 @@
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      items[(at + step + items.length) % items.length]?.focus();
+      items.at(Math.max(at + step, -1) % items.length)?.focus();
     }
   }
 
