@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   BUILT_IN_TEMPLATE,
+  INITIAL_VIEW,
   couldBeReady,
   dismissRefusal,
   dragOver,
@@ -13,10 +14,12 @@ import {
   related,
   sections,
   seedFolds,
+  setViewState,
   startsFolded,
   toggleFold,
   unblocks,
   upNext,
+  viewState,
   withPendingMoves,
 } from '../src/lib/board.ts';
 
@@ -543,4 +546,42 @@ test('dismissRefusal_of_a_card_with_no_line_changes_nothing', () => {
   dismissRefusal(store, 'Q', 'a');
   assert.equal(store.get('P'), lines);
   assert.deepEqual([...store.keys()], ['P']);
+});
+
+const STARTING_VIEW = { mode: 'lanes', upNextShown: true, doneShown: false, unlinkedHidden: false };
+
+test('viewState_with_no_entry_is_lanes_with_up_next_on_done_hidden_and_unlinked_shown', () => {
+  assert.deepEqual(viewState(new Map(), 'P'), STARTING_VIEW);
+});
+
+test('viewState_of_no_project_is_the_starting_state', () => {
+  const store = new Map();
+  setViewState(store, 'P', { mode: 'graph' });
+  assert.deepEqual(viewState(store, null), STARTING_VIEW);
+});
+
+test('setViewState_keeps_the_values_it_does_not_change', () => {
+  const store = new Map();
+  setViewState(store, 'P', { mode: 'graph' });
+  setViewState(store, 'P', { doneShown: true });
+  setViewState(store, 'P', { unlinkedHidden: true });
+  setViewState(store, 'P', { upNextShown: false });
+  assert.deepEqual(viewState(store, 'P'), { mode: 'graph', upNextShown: false, doneShown: true, unlinkedHidden: true });
+});
+
+test('setViewState_on_one_project_leaves_another_project_as_it_starts', () => {
+  const store = new Map();
+  setViewState(store, 'P', { mode: 'readiness', upNextShown: false });
+  assert.deepEqual(viewState(store, 'Q'), STARTING_VIEW);
+});
+
+test('viewState_on_a_fresh_map_starts_every_project_as_it_starts_today', () => {
+  const before = new Map();
+  setViewState(before, 'P', { mode: 'graph', upNextShown: false, doneShown: true, unlinkedHidden: true });
+  assert.deepEqual(viewState(new Map(), 'P'), STARTING_VIEW);
+});
+
+test('setViewState_never_changes_the_starting_state', () => {
+  setViewState(new Map(), 'P', { mode: 'graph', upNextShown: false, doneShown: true, unlinkedHidden: true });
+  assert.deepEqual(INITIAL_VIEW, STARTING_VIEW);
 });

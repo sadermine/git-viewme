@@ -233,6 +233,30 @@ test('with Done hidden a card moved to Done leaves the layout and the card it bl
   assert.deepEqual(graphMarks(shown).get('c2'), { kind: 'start', high: false });
 });
 
+// The Graph's legend shows its Cleared entry while an arrow drawn from graphEdges is cleared.
+test('a Done card that blocks a Ready card gives a cleared arrow only with Done shown', () => {
+  const shown = board(['Ready', [card('c1', { blocked_by: [on('c2')] })]], ['Done', [card('c2')]]);
+  assert.equal(graphEdges(shown, false).some((edge) => edge.cleared), false);
+  assert.deepEqual(graphEdges(shown, true), [{ from: 'c2', to: 'c1', cleared: true, cycle: false }]);
+});
+
+test('with Done hidden a closed blocker in In progress gives a cleared arrow', () => {
+  const shown = board(['In progress', [card('c1')]], ['Ready', [card('c2', { blocked_by: [on('c1', { state: 'closed' })] })]], ['Done', []]);
+  assert.deepEqual(graphEdges(shown, false), [{ from: 'c1', to: 'c2', cleared: true, cycle: false }]);
+});
+
+test('with Done shown moving a blocker to Done turns its arrow from not cleared to cleared', () => {
+  const shown = board(['In progress', [card('c1')]], ['Ready', [card('c2', { blocked_by: [on('c1')] })]], ['Done', []]);
+  assert.deepEqual(graphEdges(shown, true).map((edge) => edge.cleared), [false]);
+  placeCard(shown, 'c1', 'Done');
+  assert.deepEqual(graphEdges(shown, true).map((edge) => edge.cleared), [true]);
+});
+
+test('a closed blocker inside a two-card cycle gives an arrow that is both cleared and a cycle arrow', () => {
+  const shown = board(['Ready', [card('c1', { blocked_by: [on('c2', { state: 'closed' })] }), card('c2', { blocked_by: [on('c1')] })]]);
+  assert.deepEqual(graphEdges(shown, true).find((edge) => edge.from === 'c2'), { from: 'c2', to: 'c1', cleared: true, cycle: true });
+});
+
 /** The example board of #127. The first lane is the app's own lane of items with no status. */
 function example() {
   const draft = { ...card('draft'), number: null };

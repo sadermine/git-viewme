@@ -16,11 +16,15 @@
     related,
     sections,
     seedFolds,
+    setViewState,
     toggleFold,
+    viewState,
     waitingOn,
     withPendingMoves,
+    type BoardMode,
     type LaneKind,
     type Related,
+    type ViewState,
   } from '#lib/board.ts';
   import CardReader from '#lib/components/CardReader.svelte';
   import LoadView from '#lib/components/LoadView.svelte';
@@ -34,7 +38,7 @@
   import type { Board, Card, Column, CoreError } from '#lib/types.ts';
   import type { ViewProps } from '#lib/views.ts';
 
-  let { repo, track, refusals, folds }: ViewProps = $props();
+  let { repo, track, refusals, folds, views }: ViewProps = $props();
 
   /** Cards whose move GitHub has not answered yet, or answered while a board fetch that began before
    *  the answer is still running, each with the option it is moving to. A second move of the same card waits. */
@@ -83,18 +87,19 @@
     { id: 'lanes', label: 'Lanes' },
     { id: 'readiness', label: 'Readiness' },
     { id: 'graph', label: 'Graph' },
-  ] as const;
-  // Lasts while the tab is open, since RepoTab keeps a shown view mounted; not saved across restarts.
-  let mode = $state<'lanes' | 'readiness' | 'graph'>('lanes');
-  /** Whether Readiness shows the Up next panel. Kept here, beside `mode` and outside the load's
-   *  snippet, so a refresh does not reset it. */
-  let upNextShown = $state(true);
-  /** Whether the Graph draws the cards in lanes named Done. Off when the view opens, and kept here
-   *  for the same reason as `upNextShown`. */
-  let doneShown = $state(false);
-  /** Whether the Graph leaves out the cards with no blocked-by link to another card shown. Off when
-   *  the view opens, and kept here for the same reason as `upNextShown`. */
-  let unlinkedHidden = $state(false);
+  ] as const satisfies readonly { id: BoardMode; label: string }[];
+  // Kept in the workspace, so the mode and the toggles outlive the tab until sign-out; not saved
+  // across restarts. The board's load never reads them, or every switch would reload the board.
+  const view = $derived(viewState(views, projectKey));
+  const mode = $derived(view.mode);
+  const upNextShown = $derived(view.upNextShown);
+  const doneShown = $derived(view.doneShown);
+  const unlinkedHidden = $derived(view.unlinkedHidden);
+
+  function setView(change: Partial<ViewState>) {
+    if (projectKey !== null) setViewState(views, projectKey, change);
+  }
+
   /** The card whose links the Readiness view outlines. */
   let selected = $state<string | null>(null);
   /** This view's root. Lookups start here, because another repository tab stays mounted while
@@ -554,11 +559,11 @@
           <div class="toolbar">
             {#if project !== null}<h2 class="project-title">{project.title}</h2><span class="not-done">· {notDone(value)} not done</span>{/if}
             {#if mode === 'readiness'}
-              <button class="toggle" aria-pressed={upNextShown} onclick={() => (upNextShown = !upNextShown)}>Up next</button>
+              <button class="toggle" aria-pressed={upNextShown} onclick={() => setView({ upNextShown: !upNextShown })}>Up next</button>
             {/if}
             <div class="modes" role="group" aria-label="Board view">
               {#each MODES as option (option.id)}
-                <button class:on={mode === option.id} aria-pressed={mode === option.id} onclick={() => (mode = option.id)}>
+                <button class:on={mode === option.id} aria-pressed={mode === option.id} onclick={() => setView({ mode: option.id })}>
                   {option.label}
                 </button>
               {/each}
@@ -590,11 +595,11 @@
               {doneShown}
               onOpen={openCard}
               onDoneToggle={() => {
-                doneShown = !doneShown;
+                setView({ doneShown: !doneShown });
                 stripFocusFor = null;
               }}
               {unlinkedHidden}
-              onUnlinkedToggle={() => (unlinkedHidden = !unlinkedHidden)}
+              onUnlinkedToggle={() => setView({ unlinkedHidden: !unlinkedHidden })}
             >
               {#snippet control(card: Card)}
                 {@const lane = laneOf(value, card.item_id)}
