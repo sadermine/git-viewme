@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { blockersLeft, laneOf } from '#lib/board.ts';
+  import { blockersLeft, childrenLeft, laneOf, sameIssue } from '#lib/board.ts';
   import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, unlinkedCount, type Rect } from '#lib/graph.ts';
-  import type { Board, Card } from '#lib/types.ts';
+  import type { Board, Card, IssueLink } from '#lib/types.ts';
 
   let {
     board,
@@ -17,13 +17,13 @@
     board: Board;
     /** Cards whose move GitHub has not answered, from ProjectView. */
     pending: Readonly<Record<string, string>>;
-    /** Whether the cards in lanes named Done are drawn. Kept by ProjectView, which also focuses the
-     *  toggle when a card moved to Done leaves the view. */
+    /** Whether the cards in lanes named Done are drawn. Kept in `Workspace.views`.
+     *  ProjectView focuses the toggle when a card moved to Done leaves the view. */
     doneShown: boolean;
     /** Turns `doneShown` over, through ProjectView. */
     onDoneToggle: () => void;
-    /** Whether the cards with no blocked-by link to another card shown are left out. Kept by
-     *  ProjectView, so a refresh or a switch to another mode does not reset it. */
+    /** Whether the cards with no blocked-by or child link to another card shown are left out. Kept
+     *  in `Workspace.views`, so it outlives the tab. */
     unlinkedHidden: boolean;
     /** Turns `unlinkedHidden` over, through ProjectView. */
     onUnlinkedToggle: () => void;
@@ -88,13 +88,22 @@
       return from === undefined || to === undefined ? [] : [{ ...edge, d: arrowPath(from, to) }];
     }),
   );
+  const clearedDrawn = $derived(arrows.some((arrow) => arrow.cleared));
 
   const ref = (card: Card) => (card.number === null ? card.title : `#${card.number}`);
+
+  /** Whether a linked issue has no card on the board. */
+  const away = (link: IssueLink) => link.item_id === null || laneOf(board, link.item_id) === undefined;
+
+  /** The child pill's tooltip: one line for each child. */
+  const childTitle = (kids: IssueLink[]) =>
+    kids.map((kid) => `${kid.repository}#${kid.number} ${kid.title}${away(kid) ? ' · not on this board' : ''}`).join('\n');
 </script>
 
 {#snippet cardView(card: Card)}
   {@const mark = marks.get(card.item_id)}
   {@const left = blockersLeft(board, card)}
+  {@const kids = childrenLeft(board, card)}
   {@const cycle = cycles.get(card.item_id)}
   <article
     class="card"
@@ -125,12 +134,16 @@
         {:else if mark?.kind === 'free'}
           <span class="pill ok">free to make Ready</span>
         {/if}
-        {#each left as link (`${link.repository}#${link.number}`)}
-          {@const away = link.item_id === null || laneOf(board, link.item_id) === undefined}
+        {#each left.filter((link) => !kids.some((kid) => sameIssue(kid, link))) as link (`${link.repository}#${link.number}`)}
           <span class="pill warn" title="Blocked by {link.repository}#{link.number} {link.title}">
-            waits on #{link.number}{away ? ' · not on this board' : ''}
+            waits on #{link.number}{away(link) ? ' · not on this board' : ''}
           </span>
         {/each}
+        {#if kids.length > 0}
+          <span class="pill warn" title={childTitle(kids)}>
+            waits on {kids.length} child {kids.length === 1 ? 'card' : 'cards'}: {kids.map((kid) => `#${kid.number}`).join(', ')}
+          </span>
+        {/if}
         {#if cycle !== undefined}
           <span class="pill cycle">cycle with {cycle.map(ref).join(', ')}</span>
         {/if}
@@ -142,19 +155,21 @@
 <div class="graph">
   <div class="bar">
     <ul class="legend" aria-label="Legend">
-      <li><span class="swatch start"></span>Can start now: in Ready, no blocker left</li>
-      <li><span class="swatch free"></span>Free to make Ready: in Backlog, no blocker left</li>
+      <li><span class="swatch start"></span>Can start now: in Ready, nothing left to wait on</li>
+      <li><span class="swatch free"></span>Free to make Ready: in Backlog, nothing left to wait on</li>
       <li>
         <svg width="36" height="10" aria-hidden="true"><path class="arrow" d="M2 5H34" /></svg>
-        Blocker to the card waiting on it
+        Blocker or open child card to the card waiting on it
       </li>
-      <li>
-        <svg width="36" height="10" aria-hidden="true"><path class="arrow cleared" d="M2 5H34" /></svg>
-        Cleared: the blocker is closed or in Done, or the waiting card is in Done
-      </li>
+      {#if clearedDrawn}
+        <li>
+          <svg width="36" height="10" aria-hidden="true"><path class="arrow cleared" d="M2 5H34" /></svg>
+          Cleared: the blocker or child is closed or in Done, or the waiting card is in Done
+        </li>
+      {/if}
       <li>
         <svg width="36" height="10" aria-hidden="true"><path class="arrow cycle" d="M2 5H34" /></svg>
-        Cycle: the cards block each other
+        Cycle: the cards wait on each other
       </li>
     </ul>
     <!-- Drawn at 0 too, so it keeps its place and can always take focus from a card moved to Done. -->
@@ -164,7 +179,9 @@
   <div class="scroll">
     {#if layout.placed.length === 0}
       <p class="empty">
-        {doneShown ? 'No card on this board has a blocked-by link.' : 'No card shown has a blocked-by link while Done cards are hidden.'}
+        {doneShown
+          ? 'No card on this board has a blocked-by or child link.'
+          : 'No card shown has a blocked-by or child link while Done cards are hidden.'}
       </p>
     {:else}
       <div class="grid" bind:this={grid} style:grid-template-columns="repeat({width}, 260px)">
@@ -204,10 +221,11 @@
     min-width: 0;
     min-height: 0;
   }
+  /* Top-aligned, so Show Done stays under the pointer when the Cleared entry adds a legend row. */
   .bar {
     flex: none;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 6px 20px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);

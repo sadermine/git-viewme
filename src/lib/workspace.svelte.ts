@@ -1,5 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity';
-import type { Folds } from './board';
+import type { Folds, ViewState } from './board';
 import { repoKey, type CoreError, type RepoRef } from './types';
 import type { ViewId } from './views';
 
@@ -32,6 +32,10 @@ export class Workspace {
    *  board was first shown, and the lanes toggled since in each mode. It lives here so that folds
    *  outlive the tab, and it is dropped with the workspace at sign-out. */
   folds = new SvelteMap<string, Folds>();
+  /** Each project's mode and its Up next, Show Done and Hide unlinked settings, keyed by
+   *  "owner/number". A project with no entry shows `INITIAL_VIEW`. It lives here so that they
+   *  outlive the tab, and it is dropped with the workspace at sign-out. */
+  views = new SvelteMap<string, ViewState>();
 
   /** False for every repository while Settings is on screen, so each of their tabs is hidden and
    *  none refreshes on its own or takes F5. */

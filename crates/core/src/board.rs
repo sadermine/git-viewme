@@ -34,6 +34,7 @@ query($owner: String!, $number: Int!, $after: String) {
                 id state
                 parent { ...Link }
                 blockedBy(first: 50) { nodes { ...Link } }
+                subIssues(first: 100) { nodes { ...Link } }
               }
               ... on PullRequest { title number url labels(first: 20) { nodes { name } } }
               ... on DraftIssue { title }
@@ -91,8 +92,8 @@ pub fn card_move_request(card_move: &CardMove) -> Value {
 /// options can share a name. The app's column is "No status", or "Status not set" when an option
 /// is already named "No status".
 /// Archived items are left out, as on GitHub's board.
-/// Each parent and blocker gets the item ID of its card, found by issue node ID once every page is
-/// read, never by number, because two repositories on one project can share a number.
+/// Each parent, blocker and child gets the item ID of its card, found by issue node ID once every
+/// page is read, never by number, because two repositories on one project can share a number.
 pub fn board_from_pages<'a>(pages: impl IntoIterator<Item = &'a str>) -> Result<Board, CoreError> {
     let mut statuses: Option<Vec<StatusOption>> = None;
     let mut ids: Option<(String, Option<String>)> = None;
@@ -140,7 +141,12 @@ pub fn board_from_pages<'a>(pages: impl IntoIterator<Item = &'a str>) -> Result<
     let options = statuses.unwrap_or_default();
     // Until here each link's `item_id` holds its issue's node ID.
     for card in by_status.iter_mut().chain([&mut no_status]).flatten() {
-        for link in card.parent.iter_mut().chain(&mut card.blocked_by) {
+        let links = card
+            .parent
+            .iter_mut()
+            .chain(&mut card.blocked_by)
+            .chain(&mut card.children);
+        for link in links {
             link.item_id = link.item_id.take().and_then(|id| items.get(&id).cloned());
         }
     }
@@ -191,6 +197,7 @@ fn card(
             labels,
             parent,
             blocked_by,
+            sub_issues,
             ..
         }) => Card {
             item_id,
@@ -201,17 +208,8 @@ fn card(
                 .map(|labels| labels.nodes.into_iter().map(|label| label.name).collect())
                 .unwrap_or_default(),
             parent: parent.map(Link::into_issue_link),
-            // GitHub sends `null` for a blocker the user may not read.
-            blocked_by: blocked_by
-                .map(|links| {
-                    links
-                        .nodes
-                        .into_iter()
-                        .flatten()
-                        .map(Link::into_issue_link)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            blocked_by: issue_links(blocked_by),
+            children: issue_links(sub_issues),
         },
         Some(Content { title, .. }) => Card {
             item_id,
@@ -221,6 +219,7 @@ fn card(
             labels: Vec::new(),
             parent: None,
             blocked_by: Vec::new(),
+            children: Vec::new(),
         },
         // GitHub sends no content for an item the user may not see.
         None => Card {
@@ -231,8 +230,23 @@ fn card(
             labels: Vec::new(),
             parent: None,
             blocked_by: Vec::new(),
+            children: Vec::new(),
         },
     }
+}
+
+/// The links GitHub sent, without the `null` it sends for an issue the user may not read.
+fn issue_links(links: Option<Links>) -> Vec<IssueLink> {
+    links
+        .map(|links| {
+            links
+                .nodes
+                .into_iter()
+                .flatten()
+                .map(Link::into_issue_link)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[derive(Deserialize)]
@@ -304,6 +318,7 @@ struct Content {
     labels: Option<Labels>,
     parent: Option<Link>,
     blocked_by: Option<Links>,
+    sub_issues: Option<Links>,
 }
 
 #[derive(Deserialize)]

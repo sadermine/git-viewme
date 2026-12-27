@@ -25,7 +25,8 @@ export type FileContent =
  *  not on it; its lane is read from that card, never stored here. */
 export type IssueLink = { number: number; title: string; state: IssueState; repository: string; item_id: string | null };
 
-/** `parent` is null and `blocked_by` empty for a pull request or a draft. */
+/** `children` are the issue's sub-issues. `parent` is null, and `blocked_by` and `children` empty,
+ *  for a pull request or a draft. */
 export type Card = {
   item_id: string;
   title: string;
@@ -34,6 +35,7 @@ export type Card = {
   labels: string[];
   parent: IssueLink | null;
   blocked_by: IssueLink[];
+  children: IssueLink[];
 };
 
 /** `option_id` is null for the app's own lane of items with no status. */
