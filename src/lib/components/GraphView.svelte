@@ -178,9 +178,11 @@
         Cycle: the cards wait on each other
       </li>
     </ul>
-    <!-- Drawn at 0 too, so it keeps its place and can always take focus from a card moved to Done. -->
-    <button class="toggle" data-done-toggle aria-pressed={doneShown} onclick={onDoneToggle}>Show Done ({done})</button>
-    <button class="toggle" aria-pressed={unlinkedHidden} onclick={onUnlinkedToggle}>Hide unlinked ({unlinked})</button>
+    <div class="toggles">
+      <!-- Drawn at 0 too, so it keeps its place and can always take focus from a card moved to Done. -->
+      <button class="toggle" data-done-toggle aria-pressed={doneShown} onclick={onDoneToggle}>Show Done ({done})</button>
+      <button class="toggle" aria-pressed={unlinkedHidden} onclick={onUnlinkedToggle}>Hide unlinked ({unlinked})</button>
+    </div>
   </div>
   <div class="scroll">
     {#if layout.placed.length === 0}
@@ -226,18 +228,23 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    overflow-y: auto;
   }
-  /* Top-aligned, so Show Done stays under the pointer when the Cleared entry adds a legend row. */
+  /* Wraps the toggles onto their own line when the legend would get less than its 320px. wrap-reverse
+     puts that line above the legend and makes flex-end the top edge, so Show Done stays under the
+     pointer when the Cleared entry adds a legend row. */
   .bar {
     flex: none;
     display: flex;
-    align-items: flex-start;
+    flex-wrap: wrap-reverse;
+    align-items: flex-end;
+    justify-content: flex-end;
     gap: 6px 20px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
   }
   .legend {
-    flex: 1;
+    flex: 1 1 320px;
     display: flex;
     flex-wrap: wrap;
     gap: 6px 20px;
@@ -251,6 +258,11 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .toggles {
+    flex: none;
+    display: flex;
+    gap: 6px 20px;
   }
   /* Styled as the Up next toggle in ProjectView. */
   .toggle {
@@ -281,10 +293,11 @@
   .swatch.free {
     border-style: dashed;
   }
-  /* The graph scrolls both ways. */
+  /* The graph scrolls both ways. In a short window the bar would leave it no room, so it keeps up to
+     240px and .graph scrolls the bar away instead. */
   .scroll {
     flex: 1;
-    min-height: 0;
+    min-height: min(100%, 240px);
     overflow: auto;
     padding: 16px;
   }
