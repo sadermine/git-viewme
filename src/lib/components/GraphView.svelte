@@ -213,10 +213,11 @@
     min-width: 0;
     min-height: 0;
   }
+  /* Top-aligned, so Show Done stays under the pointer when the Cleared entry adds a legend row. */
   .bar {
     flex: none;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 6px 20px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
