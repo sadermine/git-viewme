@@ -17,13 +17,13 @@
     board: Board;
     /** Cards whose move GitHub has not answered, from ProjectView. */
     pending: Readonly<Record<string, string>>;
-    /** Whether the cards in lanes named Done are drawn. Kept by ProjectView, which also focuses the
-     *  toggle when a card moved to Done leaves the view. */
+    /** Whether the cards in lanes named Done are drawn. Kept in `Workspace.views`.
+     *  ProjectView focuses the toggle when a card moved to Done leaves the view. */
     doneShown: boolean;
     /** Turns `doneShown` over, through ProjectView. */
     onDoneToggle: () => void;
-    /** Whether the cards with no blocked-by link to another card shown are left out. Kept by
-     *  ProjectView, so a refresh or a switch to another mode does not reset it. */
+    /** Whether the cards with no blocked-by link to another card shown are left out. Kept
+     *  in `Workspace.views`, so it outlives the tab. */
     unlinkedHidden: boolean;
     /** Turns `unlinkedHidden` over, through ProjectView. */
     onUnlinkedToggle: () => void;
