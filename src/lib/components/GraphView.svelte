@@ -87,6 +87,7 @@
       return from === undefined || to === undefined ? [] : [{ ...edge, d: arrowPath(from, to) }];
     }),
   );
+  const clearedDrawn = $derived(arrows.some((arrow) => arrow.cleared));
 
   /** The chip class of a lane, by what the lane means to Readiness. */
   function chip(lane: Column | undefined): string {
@@ -154,10 +155,12 @@
         <svg width="36" height="10" aria-hidden="true"><path class="arrow" d="M2 5H34" /></svg>
         Blocker to the card waiting on it
       </li>
-      <li>
-        <svg width="36" height="10" aria-hidden="true"><path class="arrow cleared" d="M2 5H34" /></svg>
-        Cleared: the blocker is closed or in Done, or the waiting card is in Done
-      </li>
+      {#if clearedDrawn}
+        <li>
+          <svg width="36" height="10" aria-hidden="true"><path class="arrow cleared" d="M2 5H34" /></svg>
+          Cleared: the blocker is closed or in Done, or the waiting card is in Done
+        </li>
+      {/if}
       <li>
         <svg width="36" height="10" aria-hidden="true"><path class="arrow cycle" d="M2 5H34" /></svg>
         Cycle: the cards block each other
@@ -210,10 +213,11 @@
     min-width: 0;
     min-height: 0;
   }
+  /* Top-aligned, so Show Done stays under the pointer when the Cleared entry adds a legend row. */
   .bar {
     flex: none;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 6px 20px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
