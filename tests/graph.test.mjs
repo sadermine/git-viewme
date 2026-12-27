@@ -11,7 +11,8 @@ const link = (number, item_id = null, { repository = 'o/r', state = 'open', titl
   item_id,
 });
 
-/** A card with the given ID, an issue number taken from it, and optional parent, blockers and children. */
+/** A card with the given ID, an issue number taken from it, and optional parent, blockers and
+ *  children. */
 const card = (id, { parent = null, blocked_by = [], children = [], number = Number(id.replace(/\D/g, '')) || null, labels = [] } = {}) => ({
   item_id: id,
   title: id,

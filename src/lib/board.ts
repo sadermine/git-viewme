@@ -132,8 +132,9 @@ export function notDone(board: Board): number {
   return board.columns.reduce((sum, column) => (laneKind(column) === 'done' ? sum : sum + column.cards.length), 0);
 }
 
-/** A blocker or a child is cleared when its issue is closed or its card is in a Done lane. Its lane is read
- *  from the board on screen, so a card moved in the app changes the cards that wait on it at once. */
+/** A blocker or a child is cleared when its issue is closed or its card is in a Done lane. Its
+ *  lane is read from the board on screen, so a card moved in the app changes the cards that wait on
+ *  it at once. */
 function cleared(board: Board, link: IssueLink): boolean {
   if (link.state === 'closed') return true;
   const lane = link.item_id === null ? undefined : laneOf(board, link.item_id);
@@ -146,8 +147,8 @@ export function sameIssue(a: IssueLink, b: IssueLink): boolean {
   return a.repository === b.repository && a.number === b.number;
 }
 
-/** The links in `links` that still make `card` wait, each issue once. A card in a Done lane waits on
- *  nothing, so no blocker or child counts it among the cards it unblocks. */
+/** The links in `links` that still make `card` wait, each issue once. A card in a Done lane waits
+ *  on nothing, so no blocker or child counts it among the cards it unblocks. */
 function linksLeft(board: Board, card: Card, links: IssueLink[]): IssueLink[] {
   const lane = laneOf(board, card.item_id);
   if (lane !== undefined && laneKind(lane) === 'done') return [];
@@ -251,7 +252,8 @@ export function pickReason(pick: Pick): string {
   return `Unblocks ${count} ${count === 1 ? 'card' : 'cards'}: ${names.join(', ')}`;
 }
 
-/** The cards of Backlog's Unblocked section: they have no blocker or child left to wait on, so they could be made Ready. */
+/** The cards of Backlog's Unblocked section: they have no blocker or child left to wait on, so they
+ *  could be made Ready. */
 export function couldBeReady(board: Board): Card[] {
   return sectionCards(board, 'backlog', 'Unblocked');
 }

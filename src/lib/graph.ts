@@ -3,8 +3,8 @@
 // with the Readiness view or the Up next panel. A card's column comes from the blocked-by and child
 // links between the cards shown alone, so with Done cards shown a move, or a closed blocker or
 // child, changes no card's column. Its row comes from its lane and its place in the lane, so a move
-// can change it. With Done cards hidden, `analyze` leaves out every card in a lane named Done, while
-// readiness is still read from the whole board.
+// can change it. With Done cards hidden, `analyze` leaves out every card in a lane named Done,
+// while readiness is still read from the whole board.
 import { blockersLeft, couldBeReady, laneKind, upNext } from './board.ts';
 import type { Board, Card, IssueLink } from './types';
 
@@ -103,10 +103,10 @@ export type GraphLayout = { placed: Placed[] };
  *  one column. Rows go by a key: the app's own lane first, then the other lanes right to left, then
  *  lanes named Done, and the card's place in its lane. Each column-0 card, or cycle, starts a band
  *  of rows, taken in key order. From each, the cards waiting on it are visited in key order, depth
- *  first, and each goes in the band of the first card that reaches it. A band is as tall as the bands it holds put together,
- *  and at least its own card count; the bands it holds stack from its top in key order, and its own
- *  cards sit in its middle, the upper row on a tie. With `hideUnlinked`, the cards with no link to
- *  another card shown are left out. */
+ *  first, and each goes in the band of the first card that reaches it. A band is as tall as the
+ *  bands it holds put together, and at least its own card count; the bands it holds stack from its
+ *  top in key order, and its own cards sit in its middle, the upper row on a tie. With
+ *  `hideUnlinked`, the cards with no link to another card shown are left out. */
 export function graphLayout(board: Board, showDone: boolean, hideUnlinked: boolean): GraphLayout {
   const { links, component, members } = analyze(board, showDone);
 
@@ -270,9 +270,9 @@ const round = (value: number) => Math.round(value * 10) / 10;
 
 /** An SVG path from the box of a blocker or child to the waiting card's box. Boxes side by side: it
  *  leaves the first by the edge facing the waiting card and ends on the waiting card's facing edge.
- *  Boxes in one column, as in a cycle: it leaves and enters by the right edge when it runs down and by the
- *  left edge when it runs up, bowing into the gap beside the column, so the two arrows of a two-card
- *  cycle neither lie on each other nor pass behind a card. */
+ *  Boxes in one column, as in a cycle: it leaves and enters by the right edge when it runs down and
+ *  by the left edge when it runs up, bowing into the gap beside the column, so the two arrows of a
+ *  two-card cycle neither lie on each other nor pass behind a card. */
 export function arrowPath(from: Rect, to: Rect): string {
   const fromRight = from.x + from.width;
   const toRight = to.x + to.width;
