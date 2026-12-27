@@ -4,6 +4,7 @@
   import {
     BUILT_IN_TEMPLATE,
     blockersLeft,
+    childrenLeft,
     dismissRefusal,
     dragOver,
     isFolded,
@@ -14,6 +15,7 @@
     notDone,
     placeCard,
     related,
+    sameIssue,
     sections,
     seedFolds,
     setViewState,
@@ -464,6 +466,7 @@
   {@const busy = pending[card.item_id] !== undefined}
   {@const readiness = mode === 'readiness'}
   {@const left = readiness ? blockersLeft(value, card) : []}
+  {@const kids = readiness ? childrenLeft(value, card) : []}
   {@const unblocked = readiness ? (waits.get(card.item_id) ?? []) : []}
   {@const blocker = readiness && near.blockers.has(card.item_id)}
   {@const waiting = readiness && near.waiting.has(card.item_id)}
@@ -531,7 +534,8 @@
             </li>
           {/if}
           {#each left as link (`${link.repository}#${link.number}`)}
-            <li class="pill warn" title="Blocked by {link.repository}#{link.number} {link.title}">
+            {@const child = kids.some((kid) => sameIssue(kid, link))}
+            <li class="pill warn" title="{child ? 'Child card' : 'Blocked by'} {link.repository}#{link.number} {link.title}">
               ⏳ #{link.number} · {(link.item_id === null ? undefined : laneOf(value, link.item_id)?.name) ?? 'not on this board'}
             </li>
           {/each}

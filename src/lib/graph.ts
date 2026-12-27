@@ -1,20 +1,21 @@
 // The Graph view's layout, worked out from the board the interface already holds. Plain TypeScript
 // so `npm test` runs it. Every readiness answer comes from board.ts, so the Graph cannot disagree
-// with the Readiness view or the Up next panel. A card's column comes from the blocked-by links
-// between the cards shown alone, so with Done cards shown a move or a closed blocker changes no
-// card's column. Its row comes from its lane and its place in the lane, so a move can change it.
-// With Done cards hidden, `analyze` leaves out every card in a lane named Done, while readiness is
-// still read from the whole board.
+// with the Readiness view or the Up next panel. A card's column comes from the blocked-by and child
+// links between the cards shown alone, so with Done cards shown a move, or a closed blocker or
+// child, changes no card's column. Its row comes from its lane and its place in the lane, so a move
+// can change it. With Done cards hidden, `analyze` leaves out every card in a lane named Done,
+// while readiness is still read from the whole board.
 import { blockersLeft, couldBeReady, laneKind, upNext } from './board.ts';
 import type { Board, Card, IssueLink } from './types';
 
-/** A blocked-by link whose blocker is another card on the board: `from` blocks `to`. */
-type Link = { from: string; to: string; link: IssueLink; card: Card };
+/** A blocked-by or child link between two cards shown: `card`, whose ID is `to`, waits on its
+ *  blocker or child `from`. */
+type Link = { from: string; to: string; card: Card };
 
 /** The cards the Graph shows, every card or every card outside a Done lane, and the links between
- *  them, one per pair, in board order of the waiting card, and the
- *  strongly connected component of every card that has one. A component of more than one card is a
- *  cycle. A link from a card to itself is ignored. */
+ *  them, one per pair even when a card is both child and blocker, in board order of the waiting
+ *  card, and the strongly connected component of every card that has one. A component of more than
+ *  one card is a cycle. A link from a card to itself is ignored. */
 type Links = { cards: Card[]; links: Link[]; component: Map<string, number>; members: Map<number, Card[]> };
 
 function analyze(board: Board, showDone: boolean): Links {
@@ -23,13 +24,13 @@ function analyze(board: Board, showDone: boolean): Links {
   const links: Link[] = [];
   const seen = new Set<string>();
   for (const card of cards) {
-    for (const link of card.blocked_by) {
+    for (const link of [...card.blocked_by, ...card.children]) {
       const from = link.item_id;
       if (from === null || from === card.item_id || !shown.has(from)) continue;
       const pair = `${from}>${card.item_id}`;
       if (seen.has(pair)) continue;
       seen.add(pair);
-      links.push({ from, to: card.item_id, link, card });
+      links.push({ from, to: card.item_id, card });
     }
   }
   const out = new Map<string, string[]>();
@@ -98,14 +99,14 @@ export type Placed = { card: Card; column: number; row: number };
 export type GraphLayout = { placed: Placed[] };
 
 /** Places every card shown. A card's column is one more than the largest column among the shown
- *  cards that block it, and 0 when none does; a cycle's cards share one column. Rows go by a key:
- *  the app's own lane first, then the other lanes right to left, then lanes named Done, and the
- *  card's place in its lane. Each column-0 card, or cycle, starts a band of rows, taken in key
- *  order. From each, the cards it blocks are visited in key order, depth first, and each goes in
- *  the band of the first card that reaches it. A band is as tall as the bands it holds put together,
- *  and at least its own card count; the bands it holds stack from its top in key order, and its own
- *  cards sit in its middle, the upper row on a tie. With `hideUnlinked`, the cards with no link to
- *  another card shown are left out. */
+ *  cards it waits on, its blockers and children, and 0 when there are none; a cycle's cards share
+ *  one column. Rows go by a key: the app's own lane first, then the other lanes right to left, then
+ *  lanes named Done, and the card's place in its lane. Each column-0 card, or cycle, starts a band
+ *  of rows, taken in key order. From each, the cards waiting on it are visited in key order, depth
+ *  first, and each goes in the band of the first card that reaches it. A band is as tall as the
+ *  bands it holds put together, and at least its own card count; the bands it holds stack from its
+ *  top in key order, and its own cards sit in its middle, the upper row on a tie. With
+ *  `hideUnlinked`, the cards with no link to another card shown are left out. */
 export function graphLayout(board: Board, showDone: boolean, hideUnlinked: boolean): GraphLayout {
   const { links, component, members } = analyze(board, showDone);
 
@@ -210,26 +211,26 @@ export function graphLayout(board: Board, showDone: boolean, hideUnlinked: boole
   return { placed: placed.sort((a, b) => a.row - b.row || a.column - b.column) };
 }
 
-/** The cards shown that have no blocked-by link, either way, to another card shown: the cards
- *  **Hide unlinked** leaves out. */
+/** The cards shown that have no blocked-by or child link, either way, to another card shown: the
+ *  cards **Hide unlinked** leaves out. */
 export function unlinkedCount(board: Board, showDone: boolean): number {
   const { cards, links } = analyze(board, showDone);
   const linked = new Set(links.flatMap((each) => [each.from, each.to]));
   return cards.filter((card) => !linked.has(card.item_id)).length;
 }
 
-/** An arrow from the blocker's card to the card it blocks. `cleared` when the blocker no longer
- *  makes the card wait, as `blockersLeft` decides; `cycle` when both cards are in one cycle. */
+/** An arrow from a blocker's or child's card to the card waiting on it. `cleared` when it no longer
+ *  makes that card wait, as `blockersLeft` decides; `cycle` when both cards are in one cycle. */
 export type GraphEdge = { from: string; to: string; cleared: boolean; cycle: boolean };
 
-/** One edge per blocked-by link between two cards shown, in board order. `cleared` reads the whole
- *  board, hidden Done cards included. */
+/** One edge per linked pair of cards shown, in board order. `cleared` reads the whole board, hidden
+ *  Done cards included. */
 export function graphEdges(board: Board, showDone: boolean): GraphEdge[] {
   const { links, component } = analyze(board, showDone);
   const left = new Map<string, IssueLink[]>();
-  return links.map(({ from, to, link, card }) => {
+  return links.map(({ from, to, card }) => {
     if (!left.has(to)) left.set(to, blockersLeft(board, card));
-    return { from, to, cleared: !left.get(to)!.includes(link), cycle: component.get(from) === component.get(to) };
+    return { from, to, cleared: !left.get(to)!.some((each) => each.item_id === from), cycle: component.get(from) === component.get(to) };
   });
 }
 
@@ -250,7 +251,7 @@ export function doneCount(board: Board): number {
 }
 
 /** A card the Graph marks: one that can start now, from Ready's Can start section, or a Backlog card
- *  nothing blocks, free to make Ready. */
+ *  with nothing left to wait on, free to make Ready. */
 export type GraphMark = { kind: 'start'; high: boolean } | { kind: 'free' };
 
 /** The marked cards by item ID. Taken from `upNext` and `couldBeReady`, so the Graph marks exactly
@@ -267,11 +268,11 @@ export type Rect = { x: number; y: number; width: number; height: number };
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
-/** An SVG path from the blocker's box to the waiting card's box. Boxes side by side: it leaves the
- *  blocker by the edge facing the waiting card and ends on the waiting card's facing edge. Boxes in
- *  one column, as in a cycle: it leaves and enters by the right edge when it runs down and by the
- *  left edge when it runs up, bowing into the gap beside the column, so the two arrows of a two-card
- *  cycle neither lie on each other nor pass behind a card. */
+/** An SVG path from the box of a blocker or child to the waiting card's box. Boxes side by side: it
+ *  leaves the first by the edge facing the waiting card and ends on the waiting card's facing edge.
+ *  Boxes in one column, as in a cycle: it leaves and enters by the right edge when it runs down and
+ *  by the left edge when it runs up, bowing into the gap beside the column, so the two arrows of a
+ *  two-card cycle neither lie on each other nor pass behind a card. */
 export function arrowPath(from: Rect, to: Rect): string {
   const fromRight = from.x + from.width;
   const toRight = to.x + to.width;

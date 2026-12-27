@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   BUILT_IN_TEMPLATE,
   INITIAL_VIEW,
+  blockersLeft,
   couldBeReady,
   dismissRefusal,
   dragOver,
@@ -31,6 +32,7 @@ const card = (id) => ({
   labels: [],
   parent: null,
   blocked_by: [],
+  children: [],
 });
 
 /** A board as GitHub returns it: lane name to the card IDs in it. */
@@ -147,6 +149,12 @@ function blockedBy(value, id, ...links) {
   return value;
 }
 
+/** Adds `links` as the children of the card with `id`. */
+function parentOf(value, id, ...links) {
+  value.columns.flatMap((column) => column.cards).find((each) => each.item_id === id).children = links;
+  return value;
+}
+
 /** Each section of the lane named `name` as its name and card IDs. */
 const split = (value, name) =>
   sections(
@@ -259,6 +267,80 @@ test('moving the blocker to Done on the board on screen lets the waiting card st
     ['Can start', ['x']],
     ['Waiting', []],
   ]);
+});
+
+test('a Ready card with an open child is in Waiting and not in upNext', () => {
+  const shown = parentOf(board({ Ready: ['x'], 'In progress': ['y'] }), 'x', link(2, 'open', 'y'));
+  assert.deepEqual(split(shown, 'Ready'), [
+    ['Can start', []],
+    ['Waiting', ['x']],
+  ]);
+  assert.deepEqual(upNext(shown), []);
+});
+
+test('a Ready card whose only child is closed but not in Done can start', () => {
+  const shown = parentOf(board({ Ready: ['x'], 'In progress': ['y'], Done: [] }), 'x', link(2, 'closed', 'y'));
+  assert.deepEqual(split(shown, 'Ready')[0], ['Can start', ['x']]);
+});
+
+test('a Ready card whose only child is open but in Done can start', () => {
+  const shown = parentOf(board({ Ready: ['x'], Done: ['y'] }), 'x', link(2, 'open', 'y'));
+  assert.deepEqual(split(shown, 'Ready')[0], ['Can start', ['x']]);
+});
+
+test('an open child not on the board keeps its parent in Waiting', () => {
+  const shown = parentOf(board({ Ready: ['x'] }), 'x', link(2, 'open', null));
+  assert.deepEqual(split(shown, 'Ready')[1], ['Waiting', ['x']]);
+});
+
+test('a Backlog card with an open child is in Blocked and not in couldBeReady', () => {
+  const shown = parentOf(board({ Backlog: ['x'], 'In progress': ['y'] }), 'x', link(2, 'open', 'y'));
+  assert.deepEqual(split(shown, 'Backlog'), [
+    ['Unblocked', []],
+    ['Blocked', ['x']],
+  ]);
+  assert.deepEqual(couldBeReady(shown), []);
+});
+
+test('a child lists its parent among the cards it unblocks, and does not wait on it', () => {
+  const shown = parentOf(board({ Backlog: ['x'], Ready: ['y'] }), 'x', link(2, 'open', 'y'));
+  const y = shown.columns[1].cards[0];
+  y.parent = link(1, 'open', 'x');
+  assert.deepEqual(
+    unblocks(shown, y).map((each) => each.item_id),
+    ['x'],
+  );
+  assert.deepEqual(groups(related(shown, 'x')), { blockers: ['y'], waiting: [] });
+  assert.deepEqual(groups(related(shown, 'y')), { blockers: [], waiting: ['x'] });
+  assert.deepEqual(split(shown, 'Ready')[0], ['Can start', ['y']]);
+});
+
+test('a card that is both a child and a blocker is returned once by blockersLeft', () => {
+  const shown = parentOf(board({ Ready: ['x'], Backlog: ['y', 'z'] }), 'x', link(2, 'open', 'y'), link(4, 'open', null));
+  blockedBy(shown, 'x', link(2, 'open', 'y'), link(3, 'open', 'z'), link(4, 'open', null));
+  assert.deepEqual(
+    blockersLeft(shown, shown.columns[0].cards[0]).map((each) => each.number),
+    [3, 2, 4],
+  );
+});
+
+test('a blocker and a child with one number in two repositories both count', () => {
+  const shown = parentOf(board({ Ready: ['x'] }), 'x', link(2, 'open', null));
+  blockedBy(shown, 'x', { ...link(2, 'open', null), repository: 'o/other' });
+  assert.equal(blockersLeft(shown, shown.columns[0].cards[0]).length, 2);
+});
+
+test('a parent in Done waits on no child', () => {
+  const shown = parentOf(board({ Ready: ['y'], Done: ['x'] }), 'x', link(2, 'open', 'y'));
+  assert.deepEqual(blockersLeft(shown, shown.columns[1].cards[0]), []);
+  assert.deepEqual(unblocks(shown, shown.columns[0].cards[0]), []);
+});
+
+test('moving the child to Done on the board on screen lets the parent start', () => {
+  const shown = parentOf(board({ Ready: ['x'], 'In progress': ['y'], Done: [] }), 'x', link(2, 'open', 'y'));
+  assert.deepEqual(split(shown, 'Ready')[1], ['Waiting', ['x']]);
+  placeCard(shown, 'y', 'Done');
+  assert.deepEqual(split(shown, 'Ready')[0], ['Can start', ['x']]);
 });
 
 const column = (name, option_id) => ({ name, option_id, cards: [] });
