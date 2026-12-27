@@ -320,7 +320,9 @@
 {#snippet moveControl(value: Board, targets: Column[], card: Card)}
   {@const busy = pending[card.item_id] !== undefined}
   {#if targets.length > 0 || busy}
-    <div class="move" onfocusout={leaveMenu}>
+    <div class="move" role="presentation" onfocusout={leaveMenu}
+      onkeydown={(event) => { if (menuFor === card.item_id) menuKey(event, () => closeMenu(card.item_id)); }}
+    >
       <button
         class="move-button"
         data-move={card.item_id}
@@ -340,7 +342,6 @@
           tabindex="-1"
           aria-label="Move {card.title} to"
           {@attach focusFirstItem}
-          onkeydown={(event) => menuKey(event, () => closeMenu(card.item_id))}
         >
           {#each targets as target (target.option_id)}
             <button
