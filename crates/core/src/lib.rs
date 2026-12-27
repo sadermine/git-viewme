@@ -121,11 +121,13 @@ pub struct Card {
     pub parent: Option<IssueLink>,
     /// The issues this issue is blocked by. Empty for a pull request or a draft.
     pub blocked_by: Vec<IssueLink>,
+    /// The issue's sub-issues. Empty for a pull request or a draft.
+    pub children: Vec<IssueLink>,
 }
 
-/// An issue a card's issue is linked to, as its parent or a blocker. Its lane is not kept here:
-/// the interface reads it from the board on screen through `item_id`, so a card moved in the app
-/// never leaves a stale lane on the cards linked to it.
+/// An issue a card's issue is linked to, as its parent, a blocker or a child. Its lane is not kept
+/// here: the interface reads it from the board on screen through `item_id`, so a card moved in the
+/// app never leaves a stale lane on the cards linked to it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct IssueLink {
     pub number: u32,

@@ -50,7 +50,8 @@ fn issue(status: Option<&str>, number: u32) -> Value {
             "labels": { "nodes": [{ "name": "bug" }] },
             "state": "OPEN",
             "parent": null,
-            "blockedBy": { "nodes": [] }
+            "blockedBy": { "nodes": [] },
+            "subIssues": { "nodes": [] }
         }
     })
 }
@@ -129,6 +130,7 @@ fn board_from_pages_items_across_pages_follow_status_option_order() {
             labels: vec!["bug".into()],
             parent: None,
             blocked_by: vec![],
+            children: vec![],
         }
     );
 }
@@ -210,6 +212,7 @@ fn board_from_pages_draft_has_title_only_and_opens_in_the_project() {
                 labels: vec![],
                 parent: None,
                 blocked_by: vec![],
+                children: vec![],
             }],
         }
     );
@@ -486,6 +489,73 @@ fn board_from_pages_archived_blocker_and_unreadable_blocker_get_no_card() {
 }
 
 #[test]
+fn board_from_pages_children_carry_number_state_and_their_card() {
+    let mut parent = issue(Some("Ready"), 1);
+    parent["content"]["subIssues"]["nodes"] = json!([
+        link(2, "OPEN", "sadermine/repo"),
+        link(3, "CLOSED", "sadermine/repo"),
+        link(4, "OPEN", "sadermine/repo"),
+    ]);
+    let body = page(
+        status_field(&["Backlog", "Ready"]),
+        json!([parent, issue(Some("Backlog"), 2), issue(Some("Backlog"), 3)]),
+    );
+
+    let board = board_from_pages([body.as_str()]).unwrap();
+
+    let child = |number: u32, state, item_id: Option<&str>| IssueLink {
+        number,
+        title: format!("Issue {number}"),
+        state,
+        repository: "sadermine/repo".into(),
+        item_id: item_id.map(Into::into),
+    };
+    assert_eq!(
+        card_of(&board, 1).children,
+        [
+            child(2, IssueState::Open, Some("PVTI_2")),
+            child(3, IssueState::Closed, Some("PVTI_3")),
+            child(4, IssueState::Open, None),
+        ]
+    );
+    assert!(card_of(&board, 1).blocked_by.is_empty());
+}
+
+#[test]
+fn board_from_pages_child_on_a_later_page_still_gets_its_card() {
+    let options = status_field(&["Ready", "Done"]);
+    let mut parent = issue(Some("Ready"), 1);
+    parent["content"]["subIssues"]["nodes"] = json!([link(2, "OPEN", "sadermine/repo")]);
+    let first = page(options.clone(), json!([parent]));
+    let second = page(options, json!([issue(Some("Done"), 2)]));
+
+    let board = board_from_pages([first.as_str(), second.as_str()]).unwrap();
+
+    let children = &card_of(&board, 1).children;
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].item_id.as_deref(), Some("PVTI_2"));
+}
+
+#[test]
+fn board_from_pages_child_with_the_same_number_in_another_repository_gets_no_card() {
+    let mut parent = issue(Some("Ready"), 1);
+    let mut other = link(2, "OPEN", "sadermine/other");
+    other["id"] = json!("I_other_2");
+    parent["content"]["subIssues"]["nodes"] = json!([other]);
+    let body = page(
+        status_field(&["Ready"]),
+        json!([parent, issue(Some("Ready"), 2)]),
+    );
+
+    let board = board_from_pages([body.as_str()]).unwrap();
+
+    let children = &card_of(&board, 1).children;
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].number, 2);
+    assert_eq!(children[0].item_id, None);
+}
+
+#[test]
 fn board_from_pages_pull_request_and_draft_have_no_links() {
     let pull = json!({
         "id": "PVTI_pull",
@@ -509,5 +579,6 @@ fn board_from_pages_pull_request_and_draft_have_no_links() {
     for card in &board.columns[0].cards {
         assert_eq!(card.parent, None);
         assert!(card.blocked_by.is_empty());
+        assert!(card.children.is_empty());
     }
 }

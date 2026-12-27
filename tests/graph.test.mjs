@@ -11,8 +11,8 @@ const link = (number, item_id = null, { repository = 'o/r', state = 'open', titl
   item_id,
 });
 
-/** A card with the given ID, an issue number taken from it, and optional parent and blockers. */
-const card = (id, { parent = null, blocked_by = [], number = Number(id.replace(/\D/g, '')) || null, labels = [] } = {}) => ({
+/** A card with the given ID, an issue number taken from it, and optional parent, blockers and children. */
+const card = (id, { parent = null, blocked_by = [], children = [], number = Number(id.replace(/\D/g, '')) || null, labels = [] } = {}) => ({
   item_id: id,
   title: id,
   number,
@@ -20,9 +20,10 @@ const card = (id, { parent = null, blocked_by = [], number = Number(id.replace(/
   labels,
   parent,
   blocked_by,
+  children,
 });
 
-/** A blocked-by link to the card with ID `id`. */
+/** A blocked-by or child link to the card with ID `id`. */
 const on = (id, options) => link(Number(id.replace(/\D/g, '')), id, options);
 
 /** A board whose lanes are given as [name, cards]; each lane's option ID is its name. */
@@ -179,6 +180,53 @@ test('both arrows of a two-card cycle are cycle arrows and each card names the o
   assert.deepEqual(cycles.get('c1')?.map((each) => each.item_id), ['c2']);
   assert.deepEqual(cycles.get('c2')?.map((each) => each.item_id), ['c1']);
   assert.equal(cycles.has('c3'), false);
+});
+
+test('a parent is one column right of its child, with one edge from child to parent', () => {
+  const shown = board(['Ready', [card('c1', { children: [on('c2')] })]], ['In progress', [card('c2', { parent: on('c1') })]]);
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c2: [0, 0], c1: [1, 0] });
+  assert.deepEqual(graphEdges(shown, true), [{ from: 'c2', to: 'c1', cleared: false, cycle: false }]);
+  assert.equal(graphMarks(shown).get('c1'), undefined);
+});
+
+test('the edge from a child is cleared once the child is moved to Done', () => {
+  const shown = board(['Ready', [card('c1', { children: [on('c2')] })]], ['In progress', [card('c2')]], ['Done', []]);
+  placeCard(shown, 'c2', 'Done');
+  assert.deepEqual(graphEdges(shown, true), [{ from: 'c2', to: 'c1', cleared: true, cycle: false }]);
+  assert.deepEqual(graphMarks(shown).get('c1'), { kind: 'start', high: false });
+});
+
+test('a card that is both child and blocker of one card gives one edge, not cleared', () => {
+  const shown = board(['Ready', [card('c1', { children: [on('c2')], blocked_by: [on('c2')] })]], ['In progress', [card('c2')]]);
+  assert.deepEqual(graphEdges(shown, true), [{ from: 'c2', to: 'c1', cleared: false, cycle: false }]);
+});
+
+test('a parent linked to nothing but its child is not unlinked, and neither is the child', () => {
+  const shown = board(['Ready', [card('c1', { children: [on('c2')] }), card('c2'), card('c3')]]);
+  assert.equal(unlinkedCount(shown, true), 1);
+  assert.deepEqual(Object.keys(cells(graphLayout(shown, true, true))).sort(), ['c1', 'c2']);
+});
+
+test('a child blocked by its own parent is a cycle and the layout still returns', () => {
+  const shown = board(['Ready', [card('c1', { children: [on('c2')] }), card('c2', { blocked_by: [on('c1')] })]]);
+  assert.deepEqual(
+    graphEdges(shown, true).map((each) => [each.from, each.to, each.cycle]),
+    [
+      ['c2', 'c1', true],
+      ['c1', 'c2', true],
+    ],
+  );
+  const cycles = graphCycles(shown, true);
+  assert.deepEqual(cycles.get('c1')?.map((each) => each.item_id), ['c2']);
+  assert.deepEqual(cycles.get('c2')?.map((each) => each.item_id), ['c1']);
+  assert.deepEqual(cells(graphLayout(shown, true, false)), { c1: [0, 0], c2: [0, 1] });
+});
+
+test('with Done hidden a parent whose only child is in Done sits at column 0 with no arrow and can start', () => {
+  const shown = board(['Ready', [card('c1', { children: [on('c2')] })]], ['Done', [card('c2')]]);
+  assert.deepEqual(cells(graphLayout(shown, false, false)), { c1: [0, 0] });
+  assert.deepEqual(graphEdges(shown, false), []);
+  assert.deepEqual(graphMarks(shown).get('c1'), { kind: 'start', high: false });
 });
 
 /** The start and end points of a path from arrowPath. */

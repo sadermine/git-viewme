@@ -132,7 +132,7 @@ export function notDone(board: Board): number {
   return board.columns.reduce((sum, column) => (laneKind(column) === 'done' ? sum : sum + column.cards.length), 0);
 }
 
-/** A blocker is cleared when its issue is closed or its card is in a Done lane. Its lane is read
+/** A blocker or a child is cleared when its issue is closed or its card is in a Done lane. Its lane is read
  *  from the board on screen, so a card moved in the app changes the cards that wait on it at once. */
 function cleared(board: Board, link: IssueLink): boolean {
   if (link.state === 'closed') return true;
@@ -140,12 +140,31 @@ function cleared(board: Board, link: IssueLink): boolean {
   return lane !== undefined && laneKind(lane) === 'done';
 }
 
-/** The blockers that still make `card` wait. Only blocked-by links count, never the parent. A card
- *  in a Done lane waits on nothing, so no blocker counts it among the cards it unblocks. */
-export function blockersLeft(board: Board, card: Card): IssueLink[] {
+/** Whether two links are to one issue. Matched by repository and number, since an issue that is not
+ *  on the board has no `item_id`. */
+export function sameIssue(a: IssueLink, b: IssueLink): boolean {
+  return a.repository === b.repository && a.number === b.number;
+}
+
+/** The links in `links` that still make `card` wait, each issue once. A card in a Done lane waits on
+ *  nothing, so no blocker or child counts it among the cards it unblocks. */
+function linksLeft(board: Board, card: Card, links: IssueLink[]): IssueLink[] {
   const lane = laneOf(board, card.item_id);
   if (lane !== undefined && laneKind(lane) === 'done') return [];
-  return card.blocked_by.filter((link) => !cleared(board, link));
+  return links.filter((link, at) => !cleared(board, link) && links.findIndex((each) => sameIssue(each, link)) === at);
+}
+
+/** The child cards that still make `card` wait. */
+export function childrenLeft(board: Board, card: Card): IssueLink[] {
+  return linksLeft(board, card, card.children);
+}
+
+/** Everything that still makes `card` wait: its blocked-by links, then its children, never its
+ *  parent. An issue that is both comes back once, as a child. */
+export function blockersLeft(board: Board, card: Card): IssueLink[] {
+  const children = childrenLeft(board, card);
+  const blockers = linksLeft(board, card, card.blocked_by).filter((link) => !children.some((child) => sameIssue(child, link)));
+  return [...blockers, ...children];
 }
 
 /** For each card on the board, the cards that wait on it, in board order. */
@@ -232,7 +251,7 @@ export function pickReason(pick: Pick): string {
   return `Unblocks ${count} ${count === 1 ? 'card' : 'cards'}: ${names.join(', ')}`;
 }
 
-/** The cards of Backlog's Unblocked section: nothing left blocks them, so they could be made Ready. */
+/** The cards of Backlog's Unblocked section: they have no blocker or child left to wait on, so they could be made Ready. */
 export function couldBeReady(board: Board): Card[] {
   return sectionCards(board, 'backlog', 'Unblocked');
 }
