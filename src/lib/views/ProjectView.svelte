@@ -16,6 +16,7 @@
     related,
     sections,
     seedFolds,
+    statusLabel,
     toggleFold,
     waitingOn,
     withPendingMoves,
@@ -182,8 +183,8 @@
   /** The card whose move gave a strip, or the Graph's Show Done toggle, its focus, if any. */
   let stripFocusFor: string | null = null;
 
-  /** Focuses the card's Move to button or, when the card has no lane left to go to and so no
-   *  button, its open button, unless the user has since focused something else. A card moved into
+  /** Focuses the card's Move to button, or its lane name in the Graph, or, when the card has no
+   *  lane left to go to and so neither button, its open button, unless the user has since focused something else. A card moved into
    *  a lane folded to a strip, or to Done while the Graph hides Done cards, is not on screen, so
    *  that lane's strip button, or the Graph's Show Done toggle, takes the focus, and gives it back
    *  to the card when a refused move puts the card back on screen. A strip or toggle the user
@@ -383,7 +384,7 @@
         aria-haspopup="menu"
         aria-expanded={menuFor === key}
         aria-disabled={busy}
-        aria-label={busy ? `Status: ${lane.name}, moving` : `Status: ${lane.name}`}
+        aria-label={statusLabel(lane.name, busy)}
         onclick={() => {
           if (!busy) menuFor = menuFor === key ? null : key;
         }}
@@ -403,6 +404,55 @@
                 // The card is on the inert board under the reader, so focusCard is not asked.
                 await move(value, itemId, target, false);
                 void focusStatus();
+              }}>{target.name}</button
+            >
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+<!-- A Graph card's lane name, and the button that moves the card: a menu of the lanes Move to offers,
+     moved through `move`. Plain text when there is no lane to go to. -->
+{#snippet laneControl(value: Board, card: Card)}
+  {@const lane = laneOf(value, card.item_id)}
+  {@const targets = lane === undefined ? [] : moveTargets(value, lane)}
+  {@const busy = pending[card.item_id] !== undefined}
+  {@const kind = lane === undefined || lane.option_id === null ? 'plain' : (laneKind(lane) ?? 'status')}
+  {#if lane === undefined || (targets.length === 0 && !busy)}
+    <span class="chip {kind}">{lane?.name ?? ''}</span>
+  {:else}
+    <div class="lane-control" onfocusout={leaveMenu}>
+      <button
+        class="chip {kind}"
+        data-move={card.item_id}
+        aria-haspopup="menu"
+        aria-expanded={menuFor === card.item_id}
+        aria-disabled={busy}
+        aria-label={statusLabel(lane.name, busy)}
+        onclick={() => {
+          if (!busy) menuFor = menuFor === card.item_id ? null : card.item_id;
+        }}
+      >
+        <span class="lane-name">{lane.name}</span>
+        {#if busy}<span class="lane-moving">Moving…</span>{:else}{@render chevron(false)}{/if}
+      </button>
+      {#if menuFor === card.item_id}
+        <div
+          class="menu"
+          role="menu"
+          tabindex="-1"
+          aria-label="Move {card.title} to"
+          {@attach focusFirstItem}
+          onkeydown={(event) => menuKey(event, () => closeMenu(card.item_id))}
+        >
+          {#each targets as target (target.option_id)}
+            <button
+              role="menuitem"
+              onclick={() => {
+                menuFor = null;
+                void move(value, card.item_id, target, true);
               }}>{target.name}</button
             >
           {/each}
@@ -597,8 +647,7 @@
               onUnlinkedToggle={() => (unlinkedHidden = !unlinkedHidden)}
             >
               {#snippet control(card: Card)}
-                {@const lane = laneOf(value, card.item_id)}
-                {@render moveControl(value, lane === undefined ? [] : moveTargets(value, lane), card)}
+                {@render laneControl(value, card)}
               {/snippet}
             </GraphView>
           {:else}
@@ -1149,6 +1198,70 @@
     right: auto;
     top: calc(100% + 4px);
     min-width: max-content;
+  }
+  .chip {
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 11px;
+    white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chip.ready {
+    color: var(--ok);
+    background: var(--bg-ok);
+  }
+  .chip.done {
+    color: var(--text-muted);
+    background: var(--bg-hover);
+  }
+  .chip.backlog {
+    color: var(--text-muted);
+    border: 1px dashed var(--border);
+  }
+  .chip.status {
+    color: var(--accent);
+    background: var(--bg-selected);
+  }
+  .chip.plain {
+    color: var(--text-muted);
+    border-color: var(--border);
+  }
+  /* A Graph card's lane name when it is a button. */
+  .lane-control {
+    position: relative;
+    display: flex;
+    min-width: 0;
+  }
+  button.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  button.chip:hover:not([aria-disabled='true']),
+  button.chip[aria-expanded='true'] {
+    border-color: currentColor;
+  }
+  .chip svg,
+  .lane-moving {
+    flex: none;
+  }
+  .lane-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Opens leftward from the card's right side and never wider than the card, because the graph
+     cannot scroll to what passes its left edge. */
+  .lane-control .menu {
+    top: calc(100% + 4px);
+    left: auto;
+    right: 0;
+    width: max-content;
+    max-width: 240px;
+    overflow-wrap: anywhere;
   }
   .menu button {
     padding: 4px 8px;

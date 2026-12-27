@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { blockersLeft, laneKind, laneOf } from '#lib/board.ts';
+  import { blockersLeft, laneOf } from '#lib/board.ts';
   import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, unlinkedCount, type Rect } from '#lib/graph.ts';
-  import type { Board, Card, Column } from '#lib/types.ts';
+  import type { Board, Card } from '#lib/types.ts';
 
   let {
     board,
@@ -29,7 +29,8 @@
     onUnlinkedToggle: () => void;
     /** Opens the card in ProjectView's reader. */
     onOpen: (card: Card) => void;
-    /** ProjectView's Move to control for a card, so every Graph move goes through its `move`. */
+    /** ProjectView's lane name for a card, which is the button that moves it, so every Graph move
+     *  goes through ProjectView's `move`. */
     control: Snippet<[Card]>;
   } = $props();
 
@@ -88,17 +89,10 @@
     }),
   );
 
-  /** The chip class of a lane, by what the lane means to Readiness. */
-  function chip(lane: Column | undefined): string {
-    if (lane === undefined || lane.option_id === null) return 'plain';
-    return laneKind(lane) ?? 'status';
-  }
-
   const ref = (card: Card) => (card.number === null ? card.title : `#${card.number}`);
 </script>
 
 {#snippet cardView(card: Card)}
-  {@const lane = laneOf(board, card.item_id)}
   {@const mark = marks.get(card.item_id)}
   {@const left = blockersLeft(board, card)}
   {@const cycle = cycles.get(card.item_id)}
@@ -112,7 +106,6 @@
     <button class="open" title={card.url} onclick={() => onOpen(card)}>
       <span class="head">
         {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
-        <span class="chip {chip(lane)}">{lane?.name ?? ''}</span>
       </span>
       <span class="title">{card.title}</span>
       {#if card.parent === null}
@@ -123,6 +116,8 @@
         </span>
       {/if}
     </button>
+    <!-- Beside the open button, since a button cannot hold another, and drawn on its first row. -->
+    <div class="lane">{@render control(card)}</div>
     {#if mark !== undefined || left.length > 0 || cycle !== undefined}
       <span class="pills">
         {#if mark?.kind === 'start'}
@@ -141,7 +136,6 @@
         {/if}
       </span>
     {/if}
-    {@render control(card)}
   </article>
 {/snippet}
 
@@ -287,7 +281,7 @@
     z-index: 1;
     min-width: 0;
   }
-  /* Raised while focus is inside, so its open Move to menu is not covered by the card below. */
+  /* Raised while focus is inside, so its open lane menu is not covered by the card below. */
   .cell:focus-within {
     z-index: 2;
   }
@@ -321,10 +315,19 @@
     background: none;
     text-align: left;
   }
+  /* As tall as the lane name beside it, so a card with no number keeps its title below it. */
   .head {
     display: flex;
     align-items: center;
-    gap: 6px;
+    min-height: 18px;
+  }
+  /* The width leaves the number its room; a longer lane name ends in an ellipsis. */
+  .lane {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    max-width: 180px;
   }
   .number {
     color: var(--text-muted);
@@ -342,33 +345,6 @@
   }
   .parent.none {
     font-style: italic;
-  }
-  .chip {
-    padding: 0 6px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    font-size: 11px;
-    white-space: nowrap;
-  }
-  .chip.ready {
-    color: var(--ok);
-    background: var(--bg-ok);
-  }
-  .chip.done {
-    color: var(--text-muted);
-    background: var(--bg-hover);
-  }
-  .chip.backlog {
-    color: var(--text-muted);
-    border: 1px dashed var(--border);
-  }
-  .chip.status {
-    color: var(--accent);
-    background: var(--bg-selected);
-  }
-  .chip.plain {
-    color: var(--text-muted);
-    border-color: var(--border);
   }
   .pills {
     display: flex;
