@@ -140,6 +140,7 @@
     border-radius: 8px;
     font-size: 11px;
     color: var(--text-muted);
+    overflow-wrap: anywhere;
   }
   .parent {
     padding: 0 8px 6px;
