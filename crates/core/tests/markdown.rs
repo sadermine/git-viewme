@@ -281,6 +281,18 @@ fn render_markdown_bare_address_ends_before_trailing_punctuation() {
 }
 
 #[test]
+fn render_markdown_bare_address_ends_before_an_unmatched_square_bracket() {
+    assert_eq!(
+        html("[see https://example.com/a]"),
+        "<p>[see <a href=\"https://example.com/a\" title=\"https://example.com/a\">https://example.com/a</a>]</p>\n"
+    );
+    assert_eq!(
+        html("[(see https://example.com/a?z=[3])]."),
+        html("[(see <https://example.com/a?z=[3]>)].")
+    );
+}
+
+#[test]
 fn render_markdown_bare_address_ends_at_a_less_than_sign() {
     assert_eq!(
         html("https://example.com/a<b"),

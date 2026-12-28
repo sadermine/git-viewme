@@ -284,18 +284,24 @@ fn bare_addresses(text: &str) -> Vec<Range<usize>> {
 }
 
 /// How much of `rest`, the text after an address's `://`, belongs to the address: up to whitespace
-/// or `<`, less trailing punctuation and any trailing `)` with no `(` of its own.
+/// or `<`, less trailing punctuation and any trailing `)` or `]` with no opening bracket
+/// of its own.
 fn address_len(rest: &str) -> usize {
     let end = rest
         .find(|c: char| c.is_whitespace() || c == '<')
         .unwrap_or(rest.len());
     let mut address = &rest[..end];
-    let opening = address.matches('(').count();
-    let mut closing = address.matches(')').count();
+    let unmatched = |open: char, close: char| {
+        let opening = address.matches(open).count();
+        address.matches(close).count().saturating_sub(opening)
+    };
+    let mut round = unmatched('(', ')');
+    let mut square = unmatched('[', ']');
     while let Some(last) = address.chars().next_back() {
         match last {
             '?' | '!' | '.' | ',' | ':' | ';' | '*' | '_' | '~' | '\'' | '"' => {}
-            ')' if closing > opening => closing -= 1,
+            ')' if round > 0 => round -= 1,
+            ']' if square > 0 => square -= 1,
             _ => break,
         }
         address = &address[..address.len() - last.len_utf8()];
