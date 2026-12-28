@@ -29,6 +29,7 @@
     type Related,
     type ViewState,
   } from '#lib/board.ts';
+  import CardFace from '#lib/components/CardFace.svelte';
   import CardReader from '#lib/components/CardReader.svelte';
   import LoadView from '#lib/components/LoadView.svelte';
   import Notice from '#lib/components/Notice.svelte';
@@ -37,7 +38,6 @@
   import { describeError } from '#lib/errors.ts';
   import { Load, session } from '#lib/session.svelte.ts';
   import { settings } from '#lib/settings.svelte.ts';
-  import { cardColumns } from '#lib/settings.ts';
   import type { Board, Card, Column, CoreError } from '#lib/types.ts';
   import type { ViewProps } from '#lib/views.ts';
 
@@ -326,43 +326,41 @@
 
 {#snippet moveControl(value: Board, targets: Column[], card: Card)}
   {@const busy = pending[card.item_id] !== undefined}
-  {#if targets.length > 0 || busy}
-    <div class="move" role="presentation" onfocusout={leaveMenu}
-      onkeydown={(event) => { if (menuFor === card.item_id) menuKey(event, () => closeMenu(card.item_id)); }}
+  <div class="move" role="presentation" onfocusout={leaveMenu}
+    onkeydown={(event) => { if (menuFor === card.item_id) menuKey(event, () => closeMenu(card.item_id)); }}
+  >
+    <button
+      class="move-button"
+      data-move={card.item_id}
+      aria-haspopup="menu"
+      aria-expanded={menuFor === card.item_id}
+      aria-disabled={busy}
+      onclick={() => {
+        if (!busy) menuFor = menuFor === card.item_id ? null : card.item_id;
+      }}
     >
-      <button
-        class="move-button"
-        data-move={card.item_id}
-        aria-haspopup="menu"
-        aria-expanded={menuFor === card.item_id}
-        aria-disabled={busy}
-        onclick={() => {
-          if (!busy) menuFor = menuFor === card.item_id ? null : card.item_id;
-        }}
+      {busy ? 'Moving…' : 'Move to'}
+    </button>
+    {#if menuFor === card.item_id}
+      <div
+        class="menu"
+        role="menu"
+        tabindex="-1"
+        aria-label="Move {card.title} to"
+        {@attach focusFirstItem}
       >
-        {busy ? 'Moving…' : 'Move to'}
-      </button>
-      {#if menuFor === card.item_id}
-        <div
-          class="menu"
-          role="menu"
-          tabindex="-1"
-          aria-label="Move {card.title} to"
-          {@attach focusFirstItem}
-        >
-          {#each targets as target (target.option_id)}
-            <button
-              role="menuitem"
-              onclick={() => {
-                menuFor = null;
-                void move(value, card.item_id, target, true);
-              }}>{target.name}</button
-            >
-          {/each}
-        </div>
-      {/if}
-    </div>
-  {/if}
+        {#each targets as target (target.option_id)}
+          <button
+            role="menuitem"
+            onclick={() => {
+              menuFor = null;
+              void move(value, card.item_id, target, true);
+            }}>{target.name}</button
+          >
+        {/each}
+      </div>
+    {/if}
+  </div>
 {/snippet}
 
 <!-- The card reader's Status: the card's lane on the board on screen, and a menu of the lanes Move
@@ -503,15 +501,6 @@
   {/if}
 {/snippet}
 
-{#snippet labels(card: Card, free: boolean)}
-  {#if card.labels.length > 0 || free}
-    <span class="labels">
-      {#if free}<span class="pill ok">✓ No blockers</span>{/if}
-      {#each card.labels as label (label)}<span class="label">{label}</span>{/each}
-    </span>
-  {/if}
-{/snippet}
-
 {#snippet cardView(
   value: Board,
   targets: Column[],
@@ -529,17 +518,16 @@
   {@const blocker = readiness && near.blockers.has(card.item_id)}
   {@const waiting = readiness && near.waiting.has(card.item_id)}
   {@const free = readiness && kind === 'backlog' && left.length === 0}
-  {@const columns = cardColumns(settings.preferences?.card_layout ?? 'stacked')}
+  {@const held = readiness && (kind === 'backlog' || kind === 'ready') && left.length > 0}
   <article
     class="card"
     data-card={card.item_id}
-    class:readiness
     class:dragging={dragging === card.item_id}
     class:selected={readiness && selected === card.item_id}
     class:blocker
     class:waiting
     class:start={readiness && kind === 'ready' && left.length === 0}
-    class:held={readiness && (kind === 'backlog' || kind === 'ready') && left.length > 0}
+    class:held
     aria-busy={busy}
     draggable={targets.length > 0 && !busy}
     onpointerdown={() => {
@@ -556,56 +544,28 @@
     {:else if waiting}
       <span class="tag">waits on {selectedName}</span>
     {/if}
-    {#if columns.length === 1}
-      <button class="open" title={card.url} onclick={() => openCard(card)}>
-        <span class="title">{card.title}</span>
-        {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
-        {@render labels(card, free)}
-      </button>
-    {:else}
-      <!-- The parts render in cardColumns' order, so Tab follows what is on screen. -->
-      <div class="sides">
-        {#each columns as parts, index (index)}
-          <div class="part" class:main={parts.includes('open')}>
-            {#each parts as part (part)}
-              {#if part === 'open'}
-                <button class="open" title={card.url} onclick={() => openCard(card)}>
-                  {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
-                  <span class="title">{card.title}</span>
-                </button>
-              {:else if part === 'move'}
-                {@render moveControl(value, targets, card)}
-              {:else}
-                {@render labels(card, free)}
-              {/if}
-            {/each}
-          </div>
-        {/each}
-      </div>
-    {/if}
-    {#if readiness}
-      {#if card.parent !== null || left.length > 0 || unblocked.length > 0}
-        <ul class="links">
-          {#if card.parent !== null}
-            <li title="Parent: {card.parent.repository}#{card.parent.number} {card.parent.title}">
-              ↳ #{card.parent.number} {card.parent.title}
-            </li>
-          {/if}
-          {#each left as link (`${link.repository}#${link.number}`)}
-            {@const child = kids.some((kid) => sameIssue(kid, link))}
-            <li class="pill warn" title="{child ? 'Child card' : 'Blocked by'} {link.repository}#{link.number} {link.title}">
-              ⏳ #{link.number} · {(link.item_id === null ? undefined : laneOf(value, link.item_id)?.name) ?? 'not on this board'}
-            </li>
-          {/each}
-          {#each unblocked as other (other.item_id)}
-            <li class="pill ok" title="Unblocks {other.title}">unblocks #{other.number ?? other.title}</li>
-          {/each}
-        </ul>
-      {/if}
-    {/if}
-    {#if columns.length === 1}
+    {#snippet control()}
       {@render moveControl(value, targets, card)}
-    {/if}
+    {/snippet}
+    {#snippet pills()}
+      {#if free}<span class="pill ok">✓ No blockers</span>{/if}
+      {#each left as link (`${link.repository}#${link.number}`)}
+        {@const child = kids.some((kid) => sameIssue(kid, link))}
+        <span class="pill warn" title="{child ? 'Child card' : 'Blocked by'} {link.repository}#{link.number} {link.title}">
+          ⏳ #{link.number} · {(link.item_id === null ? undefined : laneOf(value, link.item_id)?.name) ?? 'not on this board'}
+        </span>
+      {/each}
+      {#each unblocked as other (other.item_id)}
+        <span class="pill ok" title="Unblocks {other.title}">unblocks #{other.number ?? other.title}</span>
+      {/each}
+    {/snippet}
+    <CardFace
+      {card}
+      onOpen={openCard}
+      control={targets.length > 0 || busy ? control : undefined}
+      pills={free || left.length > 0 || unblocked.length > 0 ? pills : undefined}
+      faded={held}
+    />
   </article>
 {/snippet}
 
@@ -952,28 +912,19 @@
     gap: 10px;
     padding-top: 8px;
   }
-  .card.readiness .number {
-    order: -1;
-  }
   .card.start {
     border-left: 3px solid var(--ok);
   }
   /* A held card fades as a whole, as the mockup on #79 shows, below 4.5:1 on purpose. The
-     background and border fade by mixing with transparent, and the contents by opacity, so the
-     ring and its tag on the card itself stay at full strength. Move to is a control and does not
-     fade. */
+     background and border fade by mixing with transparent, and the contents by opacity in CardFace,
+     so the ring and its tag on the card itself stay at full strength. Move to is a control and does
+     not fade. */
   .card.held {
     --fade: 62%;
     background: color-mix(in srgb, var(--bg) var(--fade), transparent);
   }
   .card.held:not(:hover, :focus-within) {
     border-color: color-mix(in srgb, var(--border) var(--fade), transparent);
-  }
-  .card.held > .open,
-  .card.held > .links,
-  .card.held .part > .open,
-  .card.held .part > .labels {
-    opacity: var(--fade);
   }
   .card.selected {
     outline: 2px solid var(--accent);
@@ -1028,7 +979,11 @@
   .pill {
     padding: 0 6px;
     border-radius: 8px;
+    max-width: 100%;
+    overflow: hidden;
     font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .pill.ok {
     color: var(--ok);
@@ -1083,23 +1038,6 @@
     color: var(--text);
     background: var(--bg-hover);
   }
-  .links {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 3px;
-    margin: 0;
-    padding: 0 8px 8px;
-    list-style: none;
-    color: var(--text-muted);
-    font-size: 12px;
-  }
-  .links li {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .card.dragging,
   .card[aria-busy='true'] {
     opacity: 0.6;
@@ -1107,60 +1045,8 @@
   .card[draggable='true'] {
     cursor: grab;
   }
-  .open {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 8px;
-    border: none;
-    background: none;
-    text-align: left;
+  .card :global(.open) {
     cursor: inherit;
-  }
-  .number {
-    color: var(--text-muted);
-    font-size: 12px;
-  }
-  .labels {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .label {
-    padding: 0 6px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-  .move {
-    padding: 0 8px 8px;
-  }
-  /* A side-by-side card: the title column takes the larger share, and each column keeps the
-     order cardColumns gives it, which is also the keyboard order. */
-  .sides {
-    display: flex;
-    min-width: 0;
-  }
-  .part {
-    flex: 2 1 0;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    padding: 8px;
-  }
-  .part.main {
-    flex: 3 1 0;
-    align-items: stretch;
-    padding: 0;
-  }
-  .part .move {
-    padding: 0;
-  }
-  .part .open {
-    overflow-wrap: anywhere;
   }
   .move-button {
     border: 1px solid var(--border);
@@ -1174,17 +1060,21 @@
     color: var(--text);
     background: var(--bg-hover);
   }
+  /* Under its control and as wide as the card, whose edges it is placed by, so it stays inside the
+     card in every layout. */
   .menu {
     position: absolute;
     z-index: 1;
     left: 8px;
     right: 8px;
+    margin-top: 4px;
     display: flex;
     flex-direction: column;
     padding: 4px;
     border: 1px solid var(--border);
     border-radius: 5px;
     background: var(--bg);
+    overflow-wrap: anywhere;
   }
   /* The reader's Status looks like the plain value until hovered or focused. */
   .status {
@@ -1213,7 +1103,7 @@
   .status .menu {
     left: -6px;
     right: auto;
-    top: calc(100% + 4px);
+    top: 100%;
     min-width: max-content;
   }
   .chip {
@@ -1248,12 +1138,11 @@
   }
   /* A Graph card's lane name when it is a button. */
   .lane-control {
-    position: relative;
-    display: flex;
     min-width: 0;
   }
   button.chip {
-    display: inline-flex;
+    display: flex;
+    max-width: 100%;
     align-items: center;
     gap: 4px;
   }
@@ -1269,16 +1158,6 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  /* Opens leftward from the card's right side and never wider than the card, because the graph
-     cannot scroll to what passes its left edge. */
-  .lane-control .menu {
-    top: calc(100% + 4px);
-    left: auto;
-    right: 0;
-    width: max-content;
-    max-width: 240px;
-    overflow-wrap: anywhere;
   }
   .menu button {
     padding: 4px 8px;

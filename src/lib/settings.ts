@@ -68,20 +68,20 @@ export function wordWrap(preferences: Preferences | null): boolean {
   return preferences?.word_wrap ?? true;
 }
 
-/** A part of a lane card: `open` is the button that opens the card on GitHub, `move` its Move to
- *  control, and `labels` its labels when they sit outside `open`. */
-export type CardPart = 'open' | 'move' | 'labels';
+/** A part of a Project card: `open` is the button that holds its number and title and opens the card
+ *  reader, `control` is Move to, or the lane name in the Graph, and `labels` its labels. */
+export type CardPart = 'open' | 'control' | 'labels';
 
-/** A card's columns, left to right, each listing its parts top to bottom. The card renders them in
- *  this order, so the keyboard order is the order on screen; nothing reorders them with CSS. A
- *  stacked card has one column, and its labels are inside `open`. */
+/** A card's columns in every mode, left to right, each listing its parts top to bottom. The card
+ *  renders them in this order, so the keyboard order is the order on screen; nothing reorders them
+ *  with CSS. A stacked card has one column, and its control sits on the number's row. */
 export function cardColumns(layout: CardLayout): CardPart[][] {
   switch (layout) {
     case 'stacked':
-      return [['open', 'move']];
+      return [['open', 'control', 'labels']];
     case 'title_left':
-      return [['open'], ['move', 'labels']];
+      return [['open'], ['control', 'labels']];
     case 'title_right':
-      return [['move', 'labels'], ['open']];
+      return [['control', 'labels'], ['open']];
   }
 }

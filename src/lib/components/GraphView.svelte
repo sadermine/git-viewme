@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import CardFace from '#lib/components/CardFace.svelte';
   import { blockersLeft, childrenLeft, laneOf, sameIssue } from '#lib/board.ts';
   import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, unlinkedCount, type Rect } from '#lib/graph.ts';
   import type { Board, Card, IssueLink } from '#lib/types.ts';
@@ -112,43 +113,30 @@
     data-card={card.item_id}
     aria-busy={pending[card.item_id] !== undefined}
   >
-    <button class="open" title={card.url} onclick={() => onOpen(card)}>
-      <span class="head">
-        {#if card.number !== null}<span class="number">#{card.number}</span>{/if}
-      </span>
-      <span class="title">{card.title}</span>
-      {#if card.parent === null}
-        <span class="parent none">No parent</span>
-      {:else}
-        <span class="parent" title="{card.parent.repository}#{card.parent.number} {card.parent.title}">
-          ↳ #{card.parent.number} {card.parent.title}
+    {#snippet lane()}
+      {@render control(card)}
+    {/snippet}
+    {#snippet pills()}
+      {#if mark?.kind === 'start'}
+        <span class="pill ok">{mark.high ? 'can start · high' : 'can start'}</span>
+      {:else if mark?.kind === 'free'}
+        <span class="pill ok">free to make Ready</span>
+      {/if}
+      {#each left.filter((link) => !kids.some((kid) => sameIssue(kid, link))) as link (`${link.repository}#${link.number}`)}
+        <span class="pill warn" title="Blocked by {link.repository}#{link.number} {link.title}">
+          waits on #{link.number}{away(link) ? ' · not on this board' : ''}
+        </span>
+      {/each}
+      {#if kids.length > 0}
+        <span class="pill warn" title={childTitle(kids)}>
+          waits on {kids.length} child {kids.length === 1 ? 'card' : 'cards'}: {kids.map((kid) => `#${kid.number}`).join(', ')}
         </span>
       {/if}
-    </button>
-    <!-- Beside the open button, since a button cannot hold another, and drawn on its first row. -->
-    <div class="lane">{@render control(card)}</div>
-    {#if mark !== undefined || left.length > 0 || cycle !== undefined}
-      <span class="pills">
-        {#if mark?.kind === 'start'}
-          <span class="pill ok">{mark.high ? 'can start · high' : 'can start'}</span>
-        {:else if mark?.kind === 'free'}
-          <span class="pill ok">free to make Ready</span>
-        {/if}
-        {#each left.filter((link) => !kids.some((kid) => sameIssue(kid, link))) as link (`${link.repository}#${link.number}`)}
-          <span class="pill warn" title="Blocked by {link.repository}#{link.number} {link.title}">
-            waits on #{link.number}{away(link) ? ' · not on this board' : ''}
-          </span>
-        {/each}
-        {#if kids.length > 0}
-          <span class="pill warn" title={childTitle(kids)}>
-            waits on {kids.length} child {kids.length === 1 ? 'card' : 'cards'}: {kids.map((kid) => `#${kid.number}`).join(', ')}
-          </span>
-        {/if}
-        {#if cycle !== undefined}
-          <span class="pill cycle">cycle with {cycle.map(ref).join(', ')}</span>
-        {/if}
-      </span>
-    {/if}
+      {#if cycle !== undefined}
+        <span class="pill cycle">cycle with {cycle.map(ref).join(', ')}</span>
+      {/if}
+    {/snippet}
+    <CardFace {card} {onOpen} control={lane} pills={mark !== undefined || left.length > 0 || cycle !== undefined ? pills : undefined} />
   </article>
 {/snippet}
 
@@ -336,52 +324,6 @@
   }
   .card[aria-busy='true'] {
     opacity: 0.6;
-  }
-  .open {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 8px 8px 6px;
-    border: none;
-    background: none;
-    text-align: left;
-  }
-  /* As tall as the lane name beside it, so a card with no number keeps its title below it. */
-  .head {
-    display: flex;
-    align-items: center;
-    min-height: 18px;
-  }
-  /* The width leaves the number its room; a longer lane name ends in an ellipsis. */
-  .lane {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    display: flex;
-    max-width: 180px;
-  }
-  .number {
-    color: var(--text-muted);
-    font-size: 12px;
-  }
-  .title {
-    overflow-wrap: anywhere;
-  }
-  .parent {
-    overflow: hidden;
-    color: var(--text-muted);
-    font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .parent.none {
-    font-style: italic;
-  }
-  .pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 0 8px 6px;
   }
   .pill {
     padding: 0 6px;
