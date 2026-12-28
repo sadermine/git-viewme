@@ -212,3 +212,109 @@ fn render_markdown_a_card_keeps_no_relative_link_and_no_heading_id() {
 "
     );
 }
+
+#[test]
+fn render_markdown_bare_web_address_is_the_same_link_as_a_written_one() {
+    let bare = html("see https://github.com/o/r/pull/1 now");
+    assert_eq!(
+        bare,
+        html("see [https://github.com/o/r/pull/1](https://github.com/o/r/pull/1) now")
+    );
+    assert_eq!(
+        bare,
+        "<p>see <a href=\"https://github.com/o/r/pull/1\" title=\"https://github.com/o/r/pull/1\">https://github.com/o/r/pull/1</a> now</p>\n"
+    );
+}
+
+#[test]
+fn render_markdown_each_bare_address_in_a_text_is_a_link() {
+    assert_eq!(
+        html("HTTP://a.com, https://b.com"),
+        "<p><a href=\"HTTP://a.com\" title=\"HTTP://a.com\">HTTP://a.com</a>, <a href=\"https://b.com\" title=\"https://b.com\">https://b.com</a></p>\n"
+    );
+}
+
+#[test]
+fn render_markdown_bare_address_that_is_not_http_or_https_stays_text() {
+    for markdown in [
+        "ftp://example.com/x",
+        "javascript:alert(1)",
+        "ftp://https://c.com",
+        "javascript:https://c.com",
+        "xhttps://c.com",
+        "https://",
+        "https://...",
+    ] {
+        assert_eq!(html(markdown), format!("<p>{markdown}</p>\n"));
+    }
+}
+
+#[test]
+fn render_markdown_bare_address_in_code_stays_text() {
+    assert_eq!(
+        html("`https://example.com`"),
+        "<p><code>https://example.com</code></p>\n"
+    );
+    for markdown in ["```\nhttps://example.com\n```", "    https://example.com\n"] {
+        let out = html(markdown);
+        assert!(!out.contains("<a"), "{out}");
+        assert!(out.contains("https://example.com"), "{out}");
+    }
+    let after_a_block = html("```\nx\n```\n\nhttps://example.com");
+    assert!(after_a_block.contains("<a "), "{after_a_block}");
+}
+
+#[test]
+fn render_markdown_bare_address_ends_before_trailing_punctuation() {
+    assert_eq!(
+        html("(see https://example.com/a)."),
+        "<p>(see <a href=\"https://example.com/a\" title=\"https://example.com/a\">https://example.com/a</a>).</p>\n"
+    );
+    assert_eq!(
+        html("(https://en.wikipedia.org/wiki/Rust_(language))"),
+        "<p>(<a href=\"https://en.wikipedia.org/wiki/Rust_(language)\" title=\"https://en.wikipedia.org/wiki/Rust_(language)\">https://en.wikipedia.org/wiki/Rust_(language)</a>)</p>\n"
+    );
+}
+
+#[test]
+fn render_markdown_address_already_in_a_link_is_one_link() {
+    assert_eq!(
+        html("[text](https://example.com)"),
+        "<p><a href=\"https://example.com\" title=\"https://example.com\">text</a></p>\n"
+    );
+    assert_eq!(
+        html("<https://example.com>"),
+        "<p><a href=\"https://example.com\" title=\"https://example.com\">https://example.com</a></p>\n"
+    );
+}
+
+#[test]
+fn render_markdown_bare_address_with_a_query_is_one_link() {
+    assert_eq!(
+        html("https://example.com/a?x=1&y=2&amp;z=[3]"),
+        html("<https://example.com/a?x=1&y=2&z=[3]>")
+    );
+}
+
+#[test]
+fn render_markdown_bare_address_in_a_dropped_link_or_raw_html_stays_text() {
+    for (markdown, address) in [
+        ("[https://a.com](javascript:x)", "https://a.com"),
+        ("![https://b.com](data:x)", "https://b.com"),
+        ("<a href=\"https://x.com\">y</a>", "https://x.com"),
+        ("z <!-- https://c.com --> z", "https://c.com"),
+        ("<!-- https://d.com -->", "https://d.com"),
+    ] {
+        let out = html(markdown);
+        assert!(!out.contains("<a"), "{markdown}: {out}");
+        assert!(out.contains(address), "{markdown}: {out}");
+    }
+}
+
+#[test]
+fn render_markdown_file_bare_address_stays_text() {
+    assert_eq!(
+        file_html("see https://example.com"),
+        "<p>see https://example.com</p>\n"
+    );
+}
