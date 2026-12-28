@@ -269,7 +269,7 @@ export type Rect = { x: number; y: number; width: number; height: number };
 /** The room in px the Graph leaves left of its leftmost column. An upward arrow between two cards of
  *  that column bows up to 30.75px out, half its stroke included, and nothing left of a scroll area's
  *  start can be scrolled to. */
-export const GRAPH_LEFT_ROOM = 16;
+export const GRAPH_LEFT_ROOM = 32;
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
