@@ -1,10 +1,13 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use percent_encoding::percent_decode_str;
-use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{
+    CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, TextMergeStream, html,
+};
 use reqwest::Url;
 use serde::{Serialize, Serializer};
 
@@ -93,14 +96,16 @@ pub struct FileAddress<'a> {
 /// Renders GitHub Markdown to HTML that runs nothing when shown. Raw HTML is shown as text, a link
 /// keeps its destination only when it is `http` or `https`, with that destination as its title so
 /// hovering shows where it goes, and an image becomes a link to its source showing its alt text,
-/// because the app loads no remote image.
+/// because the app loads no remote image. A bare `http` or `https` address in the text becomes the
+/// link `<address>` would give.
 pub fn render_markdown(markdown: &str) -> RenderedHtml {
     render(markdown, None, &RepoImages::default())
 }
 
 /// Renders a Markdown file as `render_markdown` does, except that a `#` link is kept as written, a
 /// relative link becomes the GitHub address of the path it resolves to, never one above the
-/// repository root, and each heading gets a `user-content-` id a `#` link can find.
+/// repository root, each heading gets a `user-content-` id a `#` link can find, and a bare address
+/// stays text.
 pub fn render_markdown_file(markdown: &str, file: &FileAddress<'_>) -> RenderedHtml {
     render(markdown, Some(file), &RepoImages::default())
 }
@@ -159,8 +164,23 @@ fn options() -> Options {
 
 fn render(markdown: &str, file: Option<&FileAddress<'_>>, images: &RepoImages) -> RenderedHtml {
     let mut opened = Vec::new();
-    let events: Vec<Event<'_>> = Parser::new_ext(markdown, options())
-        .filter_map(|event| match event {
+    let mut in_code_block = false;
+    let mut events: Vec<Event<'_>> = Vec::new();
+    // The parser splits text at `&`, `[` and `]`, which an address can hold.
+    for event in TextMergeStream::new(Parser::new_ext(markdown, options())) {
+        let kept = match event {
+            Event::Text(text) if file.is_none() && opened.is_empty() && !in_code_block => {
+                push_text_with_links(&mut events, text);
+                None
+            }
+            Event::Start(Tag::CodeBlock(kind)) => {
+                in_code_block = true;
+                Some(Event::Start(Tag::CodeBlock(kind)))
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                in_code_block = false;
+                Some(Event::End(TagEnd::CodeBlock))
+            }
             Event::Html(text) | Event::InlineHtml(text) => Some(Event::Text(text)),
             Event::Start(Tag::HtmlBlock) => Some(Event::Start(Tag::Paragraph)),
             Event::End(TagEnd::HtmlBlock) => Some(Event::End(TagEnd::Paragraph)),
@@ -197,8 +217,9 @@ fn render(markdown: &str, file: Option<&FileAddress<'_>>, images: &RepoImages) -
                 _ => None,
             },
             event => Some(event),
-        })
-        .collect();
+        };
+        events.extend(kept);
+    }
     let events = if file.is_some() {
         with_heading_ids(events)
     } else {
@@ -207,6 +228,85 @@ fn render(markdown: &str, file: Option<&FileAddress<'_>>, images: &RepoImages) -
     let mut out = String::with_capacity(markdown.len() * 3 / 2);
     html::push_html(&mut out, events.into_iter());
     RenderedHtml(out)
+}
+
+/// Pushes a card's text with each address `bare_addresses` finds in it as a link to itself.
+fn push_text_with_links<'a>(events: &mut Vec<Event<'a>>, text: CowStr<'a>) {
+    let mut written = 0;
+    for range in bare_addresses(&text) {
+        if written < range.start {
+            events.push(Event::Text(text[written..range.start].to_owned().into()));
+        }
+        written = range.end;
+        let address = CowStr::from(text[range].to_owned());
+        events.push(Event::Start(Tag::Link {
+            link_type: LinkType::Autolink,
+            dest_url: address.clone(),
+            title: address.clone(),
+            id: CowStr::Borrowed(""),
+        }));
+        events.push(Event::Text(address));
+        events.push(Event::End(TagEnd::Link));
+    }
+    if written == 0 {
+        events.push(Event::Text(text));
+    } else if written < text.len() {
+        events.push(Event::Text(text[written..].to_owned().into()));
+    }
+}
+
+/// Where each bare `http` or `https` address in `text` lies, in order. As in the GFM spec, one
+/// starts only at the start of the text or after whitespace, `*`, `_`, `~` or `(`.
+fn bare_addresses(text: &str) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    // Each search starts where the last one ended, so a long text is read once.
+    let mut from = 0;
+    while let Some(at) = text[from..].find("://") {
+        let before = &text[from..from + at];
+        let rest = from + at + "://".len();
+        let start = match before
+            .char_indices()
+            .rfind(|(_, c)| c.is_whitespace() || matches!(c, '*' | '_' | '~' | '('))
+        {
+            Some((index, c)) => Some(from + index + c.len_utf8()),
+            None => (from == 0).then_some(0),
+        };
+        from = rest;
+        if let Some(start) = start.filter(|start| is_web_address(&text[*start..rest])) {
+            let end = rest + address_len(&text[rest..]);
+            if end > rest {
+                found.push(start..end);
+                from = end;
+            }
+        }
+    }
+    found
+}
+
+/// How much of `rest`, the text after an address's `://`, belongs to the address: up to whitespace
+/// or `<`, less trailing punctuation and any trailing `)` or `]` with no opening bracket
+/// of its own.
+fn address_len(rest: &str) -> usize {
+    let end = rest
+        .find(|c: char| c.is_whitespace() || c == '<')
+        .unwrap_or(rest.len());
+    let mut address = &rest[..end];
+    let unmatched = |open: char, close: char| {
+        let opening = address.matches(open).count();
+        address.matches(close).count().saturating_sub(opening)
+    };
+    let mut round = unmatched('(', ')');
+    let mut square = unmatched('[', ']');
+    while let Some(last) = address.chars().next_back() {
+        match last {
+            '?' | '!' | '.' | ',' | ':' | ';' | '*' | '_' | '~' | '\'' | '"' => {}
+            ')' if round > 0 => round -= 1,
+            ']' if square > 0 => square -= 1,
+            _ => break,
+        }
+        address = &address[..address.len() - last.len_utf8()];
+    }
+    address.len()
 }
 
 fn open<'a>(
