@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { placeCard } from '../src/lib/board.ts';
-import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, unlinkedCount } from '../src/lib/graph.ts';
+import { GRAPH_LEFT_ROOM, arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, unlinkedCount } from '../src/lib/graph.ts';
 
 const link = (number, item_id = null, { repository = 'o/r', state = 'open', title = `Issue ${number}` } = {}) => ({
   number,
@@ -432,4 +432,24 @@ test('arrowPath between boxes in one column starts and ends on the same side of 
   const up = ends(arrowPath(bottom, top));
   assert.deepEqual(up.start, [0, 100]);
   assert.deepEqual(up.end, [0, 20]);
+});
+
+/** The least x on a path from arrowPath, from 101 points along its curve. */
+function leastX(path) {
+  const [x0, , x1, , x2, , x3] = path.match(/-?[\d.]+/g).map(Number);
+  const at = (t) => (1 - t) ** 3 * x0 + 3 * (1 - t) ** 2 * t * x1 + 3 * (1 - t) * t ** 2 * x2 + t ** 3 * x3;
+  return Math.min(...Array.from({ length: 101 }, (_, step) => at(step / 100)));
+}
+
+test('arrowPath running up in the leftmost column stays inside the room the Graph leaves on its left', () => {
+  const halfStroke = 0.75;
+  /** How far left of the column the upward arrow reaches, with `apart` px between the cards' middles. */
+  const reach = (apart) => {
+    const top = { x: 0, y: 0, width: 260, height: 40 };
+    return halfStroke - leastX(arrowPath({ ...top, y: apart }, top));
+  };
+  assert.equal(reach(160), reach(400), '160px apart is already the widest curve');
+  for (const apart of [80, 160, 400]) {
+    assert.ok(reach(apart) <= GRAPH_LEFT_ROOM, `${apart}px apart reaches ${reach(apart)}px left, past the ${GRAPH_LEFT_ROOM}px of room`);
+  }
 });

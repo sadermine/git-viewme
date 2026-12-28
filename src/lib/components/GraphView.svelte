@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import CardFace from '#lib/components/CardFace.svelte';
   import { blockersLeft, childrenLeft, laneOf, sameIssue } from '#lib/board.ts';
-  import { arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, unlinkedCount, type Rect } from '#lib/graph.ts';
+  import { GRAPH_LEFT_ROOM, arrowPath, doneCount, graphCycles, graphEdges, graphLayout, graphMarks, unlinkedCount, type Rect } from '#lib/graph.ts';
   import type { Board, Card, IssueLink } from '#lib/types.ts';
 
   let {
@@ -166,7 +166,7 @@
       <button class="toggle" aria-pressed={unlinkedHidden} onclick={onUnlinkedToggle}>Hide unlinked ({unlinked})</button>
     </div>
   </div>
-  <div class="scroll">
+  <div class="scroll" style:padding-left="{GRAPH_LEFT_ROOM}px" style:padding-right="{GRAPH_LEFT_ROOM}px">
     {#if layout.placed.length === 0}
       <p class="empty">
         {doneShown
@@ -276,7 +276,9 @@
     border-style: dashed;
   }
   /* The graph scrolls both ways. In a short window the bar would leave it no room, so it keeps up to
-     240px and .graph scrolls the bar away instead. */
+     240px and .graph scrolls the bar away instead. The left and right padding are GRAPH_LEFT_ROOM in
+     graph.ts, set on the element, so an upward arrow in the leftmost column is not cut off, nor a
+     downward one in the rightmost, which bows as far right as the upward one bows left. */
   .scroll {
     flex: 1;
     min-height: min(100%, 240px);
