@@ -274,6 +274,18 @@ fn render_markdown_bare_address_ends_before_trailing_punctuation() {
         html("(https://en.wikipedia.org/wiki/Rust_(language))"),
         "<p>(<a href=\"https://en.wikipedia.org/wiki/Rust_(language)\" title=\"https://en.wikipedia.org/wiki/Rust_(language)\">https://en.wikipedia.org/wiki/Rust_(language)</a>)</p>\n"
     );
+    assert_eq!(
+        html("(see https://example.com/a);"),
+        "<p>(see <a href=\"https://example.com/a\" title=\"https://example.com/a\">https://example.com/a</a>);</p>\n"
+    );
+}
+
+#[test]
+fn render_markdown_bare_address_ends_at_a_less_than_sign() {
+    assert_eq!(
+        html("https://example.com/a<b"),
+        "<p><a href=\"https://example.com/a\" title=\"https://example.com/a\">https://example.com/a</a>&lt;b</p>\n"
+    );
 }
 
 #[test]

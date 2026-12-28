@@ -255,8 +255,8 @@ fn push_text_with_links<'a>(events: &mut Vec<Event<'a>>, text: CowStr<'a>) {
     }
 }
 
-/// Where each bare `http` or `https` address in `text` lies, in order. As in GitHub's own Markdown,
-/// one starts only at the start of the text or after whitespace, `*`, `_`, `~` or `(`.
+/// Where each bare `http` or `https` address in `text` lies, in order. As in the GFM spec, one
+/// starts only at the start of the text or after whitespace, `*`, `_`, `~` or `(`.
 fn bare_addresses(text: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     // Each search starts where the last one ended, so a long text is read once.
@@ -294,7 +294,7 @@ fn address_len(rest: &str) -> usize {
     let mut closing = address.matches(')').count();
     while let Some(last) = address.chars().next_back() {
         match last {
-            '?' | '!' | '.' | ',' | ':' | '*' | '_' | '~' | '\'' | '"' => {}
+            '?' | '!' | '.' | ',' | ':' | ';' | '*' | '_' | '~' | '\'' | '"' => {}
             ')' if closing > opening => closing -= 1,
             _ => break,
         }
