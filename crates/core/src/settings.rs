@@ -45,14 +45,15 @@ impl TryFrom<String> for ClientId {
     }
 }
 
-/// How a lane card on the Project board lays out its title and its **Move to** control.
+/// How a card on the Project board lays out its parts, in Lanes, Readiness and Graph. The control is
+/// **Move to**, or the lane name in the Graph. The parent line and pills run below in every layout.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CardLayout {
-    /// The title, number and labels in the open button, with **Move to** below.
+    /// One column: the number and the control on the top row, then the title and the labels.
     #[default]
     Stacked,
-    /// Two columns: the number and title on the left, **Move to** and the labels on the right.
+    /// Two columns: the number and title on the left, the control and the labels on the right.
     TitleLeft,
     /// The same two columns swapped.
     TitleRight,

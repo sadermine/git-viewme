@@ -78,17 +78,17 @@ test('long lines wrap before the settings load, as the default does', () => {
 /** The focusable parts of a card in document order, which is the keyboard order. */
 const keyboardOrder = (layout) => cardColumns(layout).flat().filter((part) => part !== 'labels');
 
-test('a stacked card is one column, the open button then Move to', () => {
-  assert.deepEqual(cardColumns('stacked'), [['open', 'move']]);
-  assert.deepEqual(keyboardOrder('stacked'), ['open', 'move']);
+test('a stacked card is one column, the open button, the control, then the labels', () => {
+  assert.deepEqual(cardColumns('stacked'), [['open', 'control', 'labels']]);
+  assert.deepEqual(keyboardOrder('stacked'), ['open', 'control']);
 });
 
-test('title left puts the open button in the left column and Move to then the labels in the right', () => {
-  assert.deepEqual(cardColumns('title_left'), [['open'], ['move', 'labels']]);
-  assert.deepEqual(keyboardOrder('title_left'), ['open', 'move']);
+test('title left puts the open button in the left column and the control then the labels in the right', () => {
+  assert.deepEqual(cardColumns('title_left'), [['open'], ['control', 'labels']]);
+  assert.deepEqual(keyboardOrder('title_left'), ['open', 'control']);
 });
 
-test('title right puts Move to then the labels in the left column, so Move to comes first', () => {
-  assert.deepEqual(cardColumns('title_right'), [['move', 'labels'], ['open']]);
-  assert.deepEqual(keyboardOrder('title_right'), ['move', 'open']);
+test('title right puts the control then the labels in the left column, so the control comes first', () => {
+  assert.deepEqual(cardColumns('title_right'), [['control', 'labels'], ['open']]);
+  assert.deepEqual(keyboardOrder('title_right'), ['control', 'open']);
 });

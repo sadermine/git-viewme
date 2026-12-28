@@ -5,9 +5,9 @@
   import type { CardLayout, CoreError, ExternalLinks, Preferences } from '#lib/types.ts';
 
   const LAYOUTS: { id: CardLayout; label: string; detail: string }[] = [
-    { id: 'stacked', label: 'Stacked', detail: 'Title, number and labels, with Move to below.' },
-    { id: 'title_left', label: 'Side by side, title left', detail: 'Number and title on the left; Move to and the labels on the right.' },
-    { id: 'title_right', label: 'Side by side, title right', detail: 'Move to and the labels on the left; number and title on the right.' },
+    { id: 'stacked', label: 'Stacked', detail: 'Number and the control on the top row, then the title, labels, parent and pills.' },
+    { id: 'title_left', label: 'Side by side, title left', detail: 'Number and title on the left; the control and the labels on the right.' },
+    { id: 'title_right', label: 'Side by side, title right', detail: 'The control and the labels on the left; number and title on the right.' },
   ];
 
   const LINK_CHOICES: { id: ExternalLinks; label: string; detail: string }[] = [
@@ -91,7 +91,7 @@
   {:else}
     <fieldset>
       <legend>Card layout</legend>
-      <p class="muted">How cards show on a Project board's lanes. A choice is saved as soon as you make it.</p>
+      <p class="muted">How cards show on a Project board, in Lanes, Readiness and Graph. The control is Move to, or the lane name in the Graph. A choice is saved as soon as you make it.</p>
       {#each LAYOUTS as layout (layout.id)}
         <label class="choice">
           <input
